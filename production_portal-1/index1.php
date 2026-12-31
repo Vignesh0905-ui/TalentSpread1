@@ -34,6 +34,179 @@ $prodMediaUrl = static function ($raw): string {
     return str_starts_with($safe, 'uploads/') ? '../' . $safe : $safe;
 };
 
+/* ---------- AJAX Read-Only Production House Search & Profile Discovery ---------- */
+if (isset($_GET['ajax_search_houses']) && $_GET['ajax_search_houses'] === '1') {
+    header('Content-Type: application/json; charset=UTF-8');
+    $q = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
+    if (portal_strlen($q) > 120) {
+        $q = mb_substr($q, 0, 120, 'UTF-8');
+    }
+    $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+    try {
+        $stmt = $conn->prepare(
+            "SELECT ph.id, ph.owner_user_id, ph.name, ph.description, ph.city, ph.country, ph.logo_url, ph.created_at,
+                    COUNT(o.id) AS active_opening_count
+             FROM production_houses ph
+             LEFT JOIN openings o
+                 ON o.production_house_id = ph.id
+                AND o.status = 'open'
+                AND o.published_at IS NOT NULL
+                AND (o.closes_at IS NULL OR o.closes_at >= NOW())
+             WHERE ph.status = 'active'
+               AND (
+                   ? = ''
+                   OR ph.name LIKE ?
+                   OR COALESCE(ph.city, '') LIKE ?
+                   OR COALESCE(ph.country, '') LIKE ?
+                   OR COALESCE(ph.description, '') LIKE ?
+               )
+             GROUP BY ph.id, ph.owner_user_id, ph.name, ph.description, ph.city, ph.country, ph.logo_url, ph.created_at
+             ORDER BY ph.name ASC, ph.id ASC
+             LIMIT 30"
+        );
+        $stmt->bind_param('sssss', $q, $like, $like, $like, $like);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $housesOut = [];
+        foreach ($rows as $row) {
+            $rawLogo = portal_safe_url($row['logo_url'] ?? '');
+            $logo = '';
+            if ($rawLogo !== '') {
+                if (str_starts_with($rawLogo, 'uploads/')) {
+                    $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rawLogo);
+                    if (is_file($abs)) {
+                        $logo = '../' . $rawLogo;
+                    }
+                } elseif (preg_match('~^https?://~i', $rawLogo)) {
+                    $logo = $rawLogo;
+                }
+            }
+            $locParts = array_filter([trim((string) ($row['city'] ?? '')), trim((string) ($row['country'] ?? ''))], static fn($v) => $v !== '');
+            $desc = trim((string) ($row['description'] ?? ''));
+            $hWords = preg_split('/\s+/', trim((string) $row['name'])) ?: [];
+            $housesOut[] = [
+                'id' => (int) $row['id'],
+                'name' => (string) $row['name'],
+                'initials' => portal_initials((string) ($hWords[0] ?? ''), (string) ($hWords[1] ?? '')),
+                'logo_url' => $logo,
+                'location' => implode(', ', $locParts),
+                'description' => $desc !== '' ? public_excerpt($desc, 140) : '',
+                'active_opening_count' => (int) ($row['active_opening_count'] ?? 0),
+                'registered_date' => public_format_date($row['created_at']),
+                'is_own' => (int) $row['owner_user_id'] === $userId,
+            ];
+        }
+        echo json_encode(['ok' => true, 'query' => $q, 'houses' => $housesOut], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $e) {
+        error_log('TalentSpread production house search failed: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Search is temporarily unavailable.']);
+    }
+    exit;
+}
+
+if (isset($_GET['ajax_house_profile']) && $_GET['ajax_house_profile'] === '1') {
+    header('Content-Type: application/json; charset=UTF-8');
+    $rawId = isset($_GET['id']) && is_string($_GET['id']) ? trim($_GET['id']) : '';
+    $targetHouseId = ctype_digit($rawId) ? (int) $rawId : 0;
+    if ($targetHouseId <= 0) {
+        http_response_code(400);
+        echo json_encode(['ok' => false, 'error' => 'Invalid production house requested.']);
+        exit;
+    }
+    try {
+        $stmt = $conn->prepare(
+            "SELECT ph.id, ph.name, ph.description, ph.city, ph.country, ph.website_url, ph.logo_url, ph.created_at
+             FROM production_houses ph
+             WHERE ph.id = ? AND ph.status = 'active'
+             LIMIT 1"
+        );
+        $stmt->bind_param('i', $targetHouseId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            http_response_code(404);
+            echo json_encode(['ok' => false, 'error' => 'Production house profile is unavailable.']);
+            exit;
+        }
+
+        $opStmt = $conn->prepare(
+            "SELECT id, title, category, employment_type, work_mode, location_city, location_country,
+                    positions_available, budget_min, budget_max, currency, published_at, closes_at
+             FROM openings
+             WHERE production_house_id = ?
+               AND status = 'open'
+               AND published_at IS NOT NULL
+               AND (closes_at IS NULL OR closes_at >= NOW())
+             ORDER BY published_at DESC, id DESC
+             LIMIT 10"
+        );
+        $opStmt->bind_param('i', $targetHouseId);
+        $opStmt->execute();
+        $opRows = $opStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $opStmt->close();
+
+        $publicOpenings = [];
+        foreach ($opRows as $op) {
+            $opLoc = implode(', ', array_filter([trim((string) ($op['location_city'] ?? '')), trim((string) ($op['location_country'] ?? ''))], static fn($v) => $v !== ''));
+            $publicOpenings[] = [
+                'id' => (int) $op['id'],
+                'title' => (string) $op['title'],
+                'category' => trim((string) ($op['category'] ?? '')),
+                'location' => $opLoc,
+                'positions' => (int) ($op['positions_available'] ?? 1),
+                'budget' => public_budget($op['budget_min'], $op['budget_max'], $op['currency']),
+                'published_date' => public_format_date($op['published_at']),
+            ];
+        }
+
+        $rawLogo = portal_safe_url($row['logo_url'] ?? '');
+        $logo = '';
+        if ($rawLogo !== '') {
+            if (str_starts_with($rawLogo, 'uploads/')) {
+                $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rawLogo);
+                if (is_file($abs)) {
+                    $logo = '../' . $rawLogo;
+                }
+            } elseif (preg_match('~^https?://~i', $rawLogo)) {
+                $logo = $rawLogo;
+            }
+        }
+        $website = portal_safe_url($row['website_url'] ?? '');
+        if (!preg_match('~^https?://~i', $website)) {
+            $website = '';
+        }
+        $locParts = array_filter([trim((string) ($row['city'] ?? '')), trim((string) ($row['country'] ?? ''))], static fn($v) => $v !== '');
+        $cntOpen = count($publicOpenings);
+
+        $hWords = preg_split('/\s+/', trim((string) $row['name'])) ?: [];
+        echo json_encode([
+            'ok' => true,
+            'house' => [
+                'id' => (int) $row['id'],
+                'name' => (string) $row['name'],
+                'initials' => portal_initials((string) ($hWords[0] ?? ''), (string) ($hWords[1] ?? '')),
+                'logo_url' => $logo,
+                'location' => implode(', ', $locParts) ?: 'Location not specified',
+                'description' => trim((string) ($row['description'] ?? '')) ?: 'No description added yet.',
+                'website_url' => $website,
+                'registered_label' => 'Registered ' . public_format_date($row['created_at']),
+                'openings_label' => $cntOpen . ' active ' . ($cntOpen === 1 ? 'opening' : 'openings'),
+                'openings' => $publicOpenings,
+            ],
+        ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES);
+    } catch (Throwable $e) {
+        error_log('TalentSpread production house profile load failed: ' . $e->getMessage());
+        http_response_code(500);
+        echo json_encode(['ok' => false, 'error' => 'Could not load production house profile.']);
+    }
+    exit;
+}
+
 try {
     $house = portal_get_owned_house($conn, $userId);
 
@@ -80,10 +253,11 @@ try {
         }
 
         $stmt = $conn->prepare(
-            'SELECT *
-             FROM openings
-             WHERE production_house_id = ?
-             ORDER BY updated_at DESC, id DESC'
+            'SELECT o.*,
+                    (SELECT COUNT(*) FROM applications a WHERE a.opening_id = o.id) AS app_count
+             FROM openings o
+             WHERE o.production_house_id = ?
+             ORDER BY o.updated_at DESC, o.id DESC'
         );
         $stmt->bind_param('i', $houseId);
         $stmt->execute();
@@ -206,7 +380,10 @@ try {
 }
 
 $showNew = isset($_GET['new']) && $_GET['new'] === '1';
+$appBadgeLabel = $applicationCount > 99 ? '99+' : (string) $applicationCount;
+$appBadgeAria = $applicationCount . ' total ' . ($applicationCount === 1 ? 'application' : 'applications');
 $showEditHouse = $house !== null && isset($_GET['edit_house']) && $_GET['edit_house'] === '1';
+$editHouseSource = (isset($_GET['edit_from']) && $_GET['edit_from'] === 'profiles') ? 'profiles' : 'home';
 $showManageMedia = $house !== null && isset($_GET['manage_media']) && $_GET['manage_media'] === '1';
 $canEdit = $editingOpening !== null && in_array($editingOpening['status'], ['draft', 'open'], true);
 $showOpeningForm = $house !== null && ($showNew || $canEdit);
@@ -222,9 +399,13 @@ $houseForm = [
 
 if (array_key_exists('name', $old) && !array_key_exists('title', $old)) {
     foreach ($houseForm as $key => $default) {
+        if ($key === 'logo_url' && trim((string) ($old[$key] ?? '')) === '') {
+            continue;
+        }
         $houseForm[$key] = (string) ($old[$key] ?? $default);
     }
 }
+$accountLogoUrl = $house !== null ? $prodMediaUrl($house['logo_url'] ?? '') : '';
 
 $openingForm = [
     'title' => '',
@@ -276,11 +457,13 @@ $accountInitials = portal_initials(
 $activeNav = 'home';
 ?>
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-theme="dark" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="theme-color" content="#07080a">
     <title>TalentSpread | Production Portal</title>
+    <script>(function(){try{var t=localStorage.getItem('talentspread_theme');t=(t==='light'||t==='dark')?t:'dark';var r=document.documentElement;r.setAttribute('data-theme',t);r.setAttribute('data-bs-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#07080a');}catch(e){document.documentElement.setAttribute('data-theme','dark');document.documentElement.setAttribute('data-bs-theme','dark');}})();</script>
     <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
     <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.3/font/bootstrap-icons.min.css">
     <link rel="preconnect" href="https://fonts.googleapis.com">
@@ -304,24 +487,40 @@ $activeNav = 'home';
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
                 <span class="sidebar-label">Home</span>
             </a>
+            <a href="#search" data-prod-nav="search" title="Search" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
+                <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                <span class="sidebar-label">Search</span>
+            </a>
             <a href="#openings" data-prod-nav="openings" title="My Openings" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
                 <span class="sidebar-label">My Openings</span>
             </a>
-            <a href="#applications" data-prod-nav="applications" title="Applications" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
+            <a href="#applications" data-prod-nav="applications" title="<?= $applicationCount > 0 ? 'Applications (' . $e($appBadgeAria) . ')' : 'Applications' ?>" class="side-link position-relative d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/><path d="M16 13H8"/><path d="M16 17H8"/></svg>
                 <span class="sidebar-label">Applications</span>
+                <?php if ($applicationCount > 0): ?>
+                    <span class="ts-nav-app-badge" aria-label="<?= $e($appBadgeAria) ?>" title="<?= $e($appBadgeAria) ?>"><?= $e($appBadgeLabel) ?></span>
+                <?php endif; ?>
             </a>
             <a href="#profiles" data-prod-nav="profiles" title="Production Profiles" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>
                 <span class="sidebar-label">Production Profiles</span>
             </a>
+            <button type="button" data-theme-toggle title="Switch to light mode" aria-label="Switch to light mode" class="side-link ts-side-theme-btn d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state border-0 bg-transparent text-start w-100 mt-2">
+                <svg class="ts-icon-sun flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                <svg class="ts-icon-moon flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                <span class="sidebar-label ts-theme-label">Light Mode</span>
+            </button>
         </nav>
     </div>
     <div class="pt-3 mt-3 border-top portal-sidebar-divider">
         <div class="portal-identity-card rounded-3 p-3 border d-flex flex-column gap-2">
             <div class="d-flex align-items-center gap-2 min-w-0 justify-content-center justify-content-lg-start">
-                <span class="portal-avatar-circle rounded-circle border d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0" style="width:40px;height:40px" aria-hidden="true"><?= $e($accountInitials) ?></span>
+                <?php if ($accountLogoUrl !== ''): ?>
+                    <img src="<?= $e($accountLogoUrl) ?>" alt="<?= $e($accountName) ?> logo" width="40" height="40" class="rounded-circle border flex-shrink-0 ts-house-logo-img" style="border-color:#282a2c !important;">
+                <?php else: ?>
+                    <span class="portal-avatar-circle rounded-circle border d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0" style="width:40px;height:40px" aria-hidden="true"><?= $e($accountInitials) ?></span>
+                <?php endif; ?>
                 <div class="portal-identity-meta min-w-0 flex-fill">
                     <p class="small fw-semibold portal-identity-name text-truncate mb-0"><?= $e($accountName) ?></p>
                     <p class="small portal-identity-sub text-truncate mb-0" style="font-size:.75rem">Production House</p>
@@ -345,6 +544,10 @@ $activeNav = 'home';
         <span class="fw-semibold portal-mobile-title">TalentSpread</span>
     </a>
     <div class="d-flex align-items-center gap-2">
+        <button type="button" class="btn btn-sm portal-mobile-icon-btn ts-theme-toggle-mobile d-inline-flex align-items-center justify-content-center" data-theme-toggle aria-label="Switch to light mode" title="Switch to light mode">
+            <svg class="ts-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+            <svg class="ts-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+        </button>
         <a href="../auth/logout.php" class="btn btn-sm portal-mobile-icon-btn d-inline-flex align-items-center justify-content-center" aria-label="Logout">
             <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
         </a>
@@ -588,32 +791,39 @@ $activeNav = 'home';
 
             <div class="card bg-dark border-secondary mb-4">
                 <div class="card-body p-4">
-                    <form method="post" action="house_setup.php" class="row g-3" novalidate>
+                    <form method="post" action="house_setup.php" enctype="multipart/form-data" class="row g-3" novalidate>
                         <?= portal_csrf_input() ?>
                         <input type="hidden" name="action" value="create_house">
+                        <div class="col-12 d-flex flex-wrap align-items-center gap-3 pb-1">
+                            <div class="ts-house-logo-preview d-inline-flex align-items-center justify-content-center" id="setupHouseLogoPreview" data-initials="<?= $e($accountInitials) ?>">
+                                <span class="fw-semibold text-secondary"><?= $e($accountInitials) ?></span>
+                            </div>
+                            <div class="flex-grow-1 min-w-0">
+                                <label for="setupHouseLogoFile" class="form-label small fw-semibold mb-1">Production House Logo</label>
+                                <input type="file" id="setupHouseLogoFile" name="logo_file" accept=".jpg,.jpeg,.png,.webp" class="form-control form-control-sm bg-dark text-light border-secondary">
+                                <div class="form-text text-secondary mb-0">Optional. JPG, PNG, or WebP, max 3 MB.</div>
+                                <div class="small text-danger mt-1" id="setupHouseLogoError" hidden></div>
+                            </div>
+                        </div>
                         <div class="col-md-6">
-                            <label for="houseName" class="form-label small fw-semibold">Production house name <span class="text-warning">*</span></label>
-                            <input type="text" id="houseName" name="name" maxlength="200" required class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['name']) ?>">
+                            <label for="setupHouseName" class="form-label small fw-semibold">Production house name <span class="text-warning">*</span></label>
+                            <input type="text" id="setupHouseName" name="name" maxlength="200" required class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['name']) ?>">
                         </div>
                         <div class="col-md-3">
-                            <label for="houseCity" class="form-label small fw-semibold">City</label>
-                            <input type="text" id="houseCity" name="city" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['city']) ?>">
+                            <label for="setupHouseCity" class="form-label small fw-semibold">City</label>
+                            <input type="text" id="setupHouseCity" name="city" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['city']) ?>">
                         </div>
                         <div class="col-md-3">
-                            <label for="houseCountry" class="form-label small fw-semibold">Country</label>
-                            <input type="text" id="houseCountry" name="country" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['country']) ?>">
+                            <label for="setupHouseCountry" class="form-label small fw-semibold">Country</label>
+                            <input type="text" id="setupHouseCountry" name="country" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['country']) ?>">
                         </div>
                         <div class="col-12">
-                            <label for="houseDescription" class="form-label small fw-semibold">Description</label>
-                            <textarea id="houseDescription" name="description" rows="3" maxlength="5000" class="form-control bg-dark text-light border-secondary"><?= $e($houseForm['description']) ?></textarea>
+                            <label for="setupHouseDescription" class="form-label small fw-semibold">Description</label>
+                            <textarea id="setupHouseDescription" name="description" rows="3" maxlength="5000" class="form-control bg-dark text-light border-secondary"><?= $e($houseForm['description']) ?></textarea>
                         </div>
-                        <div class="col-md-6">
-                            <label for="houseWebsite" class="form-label small fw-semibold">Website URL</label>
-                            <input type="url" id="houseWebsite" name="website_url" maxlength="2048" placeholder="https://example.com" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['website_url']) ?>">
-                        </div>
-                        <div class="col-md-6">
-                            <label for="houseLogo" class="form-label small fw-semibold">Logo URL</label>
-                            <input type="url" id="houseLogo" name="logo_url" maxlength="2048" placeholder="https://example.com/logo.png" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['logo_url']) ?>">
+                        <div class="col-12">
+                            <label for="setupHouseWebsite" class="form-label small fw-semibold">Website URL</label>
+                            <input type="url" id="setupHouseWebsite" name="website_url" maxlength="2048" placeholder="https://example.com" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['website_url']) ?>">
                         </div>
                         <div class="col-12 d-flex flex-wrap justify-content-end gap-2 pt-2">
                             <button type="submit" class="btn btn-warning fw-semibold px-4">Create Production House</button>
@@ -630,53 +840,8 @@ $activeNav = 'home';
         <?php else: ?>
             <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
                 <div><h2 class="h4 mb-0">Studio Overview</h2><p class="text-secondary mb-0">Your production activity at a glance.</p></div>
-                <?php if ($showEditHouse): ?>
-                    <a href="index1.php#home" class="btn btn-outline-secondary btn-sm fw-semibold">Cancel</a>
-                <?php else: ?>
-                    <a href="index1.php?edit_house=1#home" class="btn btn-outline-light btn-sm fw-semibold">Edit Production House</a>
-                <?php endif; ?>
+                <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#editHouseModal" data-edit-source="home">Edit Production House</button>
             </div>
-            <?php if ($showEditHouse): ?>
-                <div class="card bg-dark border-secondary mb-4">
-                    <div class="card-body p-4">
-                        <h3 class="h5 mb-1">Edit Production House</h3>
-                        <p class="text-secondary small mb-3">Update your production house details displayed on your openings.</p>
-                        <form method="post" action="house_setup.php" class="row g-3" novalidate>
-                            <?= portal_csrf_input() ?>
-                            <input type="hidden" name="action" value="update_house">
-                            <input type="hidden" name="house_id" value="<?= (int) $house['id'] ?>">
-                            <div class="col-md-6">
-                                <label for="houseName" class="form-label small fw-semibold">Production house name <span class="text-warning">*</span></label>
-                                <input type="text" id="houseName" name="name" maxlength="200" required class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['name']) ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label for="houseCity" class="form-label small fw-semibold">City</label>
-                                <input type="text" id="houseCity" name="city" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['city']) ?>">
-                            </div>
-                            <div class="col-md-3">
-                                <label for="houseCountry" class="form-label small fw-semibold">Country</label>
-                                <input type="text" id="houseCountry" name="country" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['country']) ?>">
-                            </div>
-                            <div class="col-12">
-                                <label for="houseDescription" class="form-label small fw-semibold">Description</label>
-                                <textarea id="houseDescription" name="description" rows="3" maxlength="5000" class="form-control bg-dark text-light border-secondary"><?= $e($houseForm['description']) ?></textarea>
-                            </div>
-                            <div class="col-md-6">
-                                <label for="houseWebsite" class="form-label small fw-semibold">Website URL</label>
-                                <input type="url" id="houseWebsite" name="website_url" maxlength="2048" placeholder="https://example.com" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['website_url']) ?>">
-                            </div>
-                            <div class="col-md-6">
-                                <label for="houseLogo" class="form-label small fw-semibold">Logo URL</label>
-                                <input type="url" id="houseLogo" name="logo_url" maxlength="2048" placeholder="https://example.com/logo.png" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['logo_url']) ?>">
-                            </div>
-                            <div class="col-12 d-flex flex-wrap justify-content-end gap-2 pt-2">
-                                <a href="index1.php#home" class="btn btn-outline-secondary fw-semibold">Cancel</a>
-                                <button type="submit" class="btn btn-warning fw-semibold px-4">Save Changes</button>
-                            </div>
-                        </form>
-                    </div>
-                </div>
-            <?php endif; ?>
             <div class="row g-3 mb-4">
                 <div class="col-md-4"><div class="card bg-dark border-secondary h-100"><div class="card-body"><div class="small text-uppercase text-secondary">Active Openings</div><div class="display-6 fw-bold"><?= $stats['active'] ?></div><div class="small text-secondary">Published casting roles</div></div></div></div>
                 <div class="col-md-4"><div class="card bg-dark border-secondary h-100"><div class="card-body"><div class="small text-uppercase text-secondary">Total Applicants</div><div class="display-6 fw-bold"><?= $applicationCount ?></div><div class="small text-secondary">Applications to your openings</div></div></div></div>
@@ -693,8 +858,9 @@ $activeNav = 'home';
                         $rCity = trim((string) ($recentHouse['city'] ?? ''));
                         $rCountry = trim((string) ($recentHouse['country'] ?? ''));
                         $rLocation = implode(', ', array_filter([$rCity, $rCountry], static fn($v) => $v !== ''));
+                        $rLogoUrl = $prodMediaUrl($recentHouse['logo_url'] ?? '');
                         ?>
-                        <div class="col"><div class="card bg-dark border-secondary h-100"><div class="card-body d-flex align-items-center gap-2"><span class="badge text-bg-secondary p-2"><?= $e(portal_initials((string) $recentHouse['name'], '')) ?></span><div><div class="fw-semibold small"><?= $e($recentHouse['name']) ?></div><div class="small text-secondary"><?= $e($rLocation !== '' ? $rLocation : 'Location not specified') ?></div></div></div></div></div>
+                        <div class="col"><div class="card bg-dark border-secondary h-100"><div class="card-body d-flex align-items-center gap-2"><?php if ($rLogoUrl !== ''): ?><img src="<?= $e($rLogoUrl) ?>" alt="<?= $e($recentHouse['name']) ?> logo" width="36" height="36" class="rounded-2 flex-shrink-0 ts-house-logo-img"><?php else: ?><span class="badge text-bg-secondary p-2"><?= $e(portal_initials((string) $recentHouse['name'], '')) ?></span><?php endif; ?><div class="min-w-0"><div class="fw-semibold small text-truncate"><?= $e($recentHouse['name']) ?></div><div class="small text-secondary text-truncate"><?= $e($rLocation !== '' ? $rLocation : 'Location not specified') ?></div></div></div></div></div>
                     <?php endforeach; ?>
                 </div>
             <?php endif; ?>
@@ -744,6 +910,28 @@ $activeNav = 'home';
                 </div>
             <?php endif; ?>
         <?php endif; ?>
+    </section>
+
+    <section id="search" class="mb-5" hidden>
+        <div class="mb-4">
+            <h2 class="h3 fw-bold mb-1">Search Production Houses</h2>
+            <p class="text-secondary mb-0">Discover registered production houses by name, location, or description.</p>
+        </div>
+        <div class="position-relative mb-3" style="max-width:44rem;">
+            <label class="d-block mb-0">
+                <span class="visually-hidden">Search production houses</span>
+                <span class="position-absolute top-50 start-0 translate-middle-y ms-3 text-secondary d-inline-flex pe-none">
+                    <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+                </span>
+                <input id="ts-house-search-input" type="search" maxlength="120" autocomplete="off"
+                       placeholder="Search by production house name, city, or country..."
+                       class="form-control form-control-lg ps-5 ts-search-input">
+            </label>
+        </div>
+        <div id="ts-house-search-status" class="small text-secondary mb-2" role="status" aria-live="polite">
+            Start typing to search registered production houses.
+        </div>
+        <div id="ts-house-search-results" class="ts-search-results-list d-flex flex-column" style="max-width:54rem;" aria-label="Production house search results"></div>
     </section>
 
     <section id="openings" class="mb-5">
@@ -869,9 +1057,10 @@ $activeNav = 'home';
                         $oBudget = public_budget($opening['budget_min'], $opening['budget_max'], $opening['currency']);
                         $oLocation = public_location($opening['location_city'], $opening['location_country']);
                         $oStatusBadge = $opening['status'] === 'open' ? 'text-bg-success' : ($opening['status'] === 'draft' ? 'text-bg-secondary' : 'text-bg-dark border border-secondary');
+                        $oAppCount = (int) ($opening['app_count'] ?? 0);
                         $oSearchBlob = strtolower(trim($opening['title'] . ' ' . ($opening['category'] ?? '') . ' ' . $oLocation . ' ' . $opening['description']));
                         ?>
-                        <div class="col opening-card-item" data-opening-status="<?= $e((string) $opening['status']) ?>" data-opening-search="<?= $e($oSearchBlob) ?>">
+                        <div class="col opening-card-item" data-opening-status="<?= $e((string) $opening['status']) ?>" data-opening-search="<?= $e($oSearchBlob) ?>" data-opening-id="<?= (int) $opening['id'] ?>">
                             <div class="card bg-dark border-secondary h-100">
                                 <div class="card-body d-flex flex-column gap-2">
                                     <div class="d-flex justify-content-between gap-2">
@@ -883,7 +1072,7 @@ $activeNav = 'home';
                                     <div class="d-flex flex-wrap gap-2">
                                         <span class="badge text-bg-dark border border-secondary"><?= (int) $opening['positions_available'] ?> needed</span>
                                         <?php if ($oBudget !== ''): ?><span class="badge text-bg-dark border border-secondary"><?= $e($oBudget) ?></span><?php endif; ?>
-                                        <?php if ($applicationCount === 0): ?><span class="badge text-bg-dark border border-secondary">0 applicants</span><?php endif; ?>
+                                        <?php if ($oAppCount === 0): ?><span class="badge text-bg-dark border border-secondary">0 applicants</span><?php else: ?><span class="badge text-bg-dark border border-secondary"><?= $oAppCount ?> <?= $oAppCount === 1 ? 'applicant' : 'applicants' ?></span><?php endif; ?>
                                     </div>
                                     <p class="small text-secondary mb-0">
                                         <i class="bi bi-geo-alt"></i> <?= $e($oLocation !== '' ? $oLocation : 'Location not specified') ?>
@@ -911,6 +1100,19 @@ $activeNav = 'home';
                                         <?php else: ?>
                                             <span class="badge text-bg-dark border border-secondary align-self-center">Not public</span>
                                         <?php endif; ?>
+                                        <button
+                                            type="button"
+                                            class="btn btn-sm ts-btn-delete-opening d-inline-flex align-items-center gap-1"
+                                            data-bs-toggle="modal"
+                                            data-bs-target="#deleteOpeningModal"
+                                            data-opening-id="<?= (int) $opening['id'] ?>"
+                                            data-opening-title="<?= $e((string) $opening['title']) ?>"
+                                            data-opening-apps="<?= $oAppCount ?>"
+                                            aria-label="Delete <?= $e((string) $opening['title']) ?>"
+                                        >
+                                            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 6h18"/><path d="M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2"/><path d="M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6"/><path d="M10 11v6"/><path d="M14 11v6"/></svg>
+                                            <span>Delete</span>
+                                        </button>
                                     </div>
                                 </div>
                             </div>
@@ -918,6 +1120,36 @@ $activeNav = 'home';
                     <?php endforeach; ?>
                 </div>
                 <div id="openingsEmptyFilter" class="card bg-dark border-secondary mt-3" hidden><div class="card-body text-secondary small">No openings match your current search or status filter.</div></div>
+                <div class="modal fade" id="deleteOpeningModal" tabindex="-1" aria-labelledby="deleteOpeningModalTitle" aria-hidden="true">
+                    <div class="modal-dialog modal-dialog-centered">
+                        <div class="modal-content border-secondary">
+                            <form method="post" action="opening_actions.php" id="deleteOpeningForm">
+                                <?= portal_csrf_input() ?>
+                                <input type="hidden" name="action" value="delete_opening">
+                                <input type="hidden" name="opening_id" id="deleteOpeningIdInput" value="">
+                                <div class="modal-header border-secondary">
+                                    <h5 class="modal-title fw-semibold mb-0" id="deleteOpeningModalTitle">Delete this opening?</h5>
+                                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                                </div>
+                                <div class="modal-body d-flex flex-column gap-3">
+                                    <p class="mb-0" id="deleteOpeningPrompt">Are you sure you want to permanently delete this opening?</p>
+                                    <p class="small text-secondary mb-0" id="deleteOpeningHint">This action cannot be undone. The opening will be removed from My Openings and Wanted listings.</p>
+                                    <div class="alert alert-warning py-2 px-3 small mb-0" id="deleteOpeningImpactAlert" role="alert" hidden></div>
+                                    <div class="form-check mb-0">
+                                        <input class="form-check-input" type="checkbox" id="deleteOpeningAckCheck" name="confirm_delete_ack" value="1">
+                                        <label class="form-check-label small" for="deleteOpeningAckCheck" id="deleteOpeningAckLabel">
+                                            I understand that this opening will be permanently deleted.
+                                        </label>
+                                    </div>
+                                </div>
+                                <div class="modal-footer border-secondary">
+                                    <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Cancel</button>
+                                    <button type="submit" class="btn btn-danger btn-sm fw-semibold" id="deleteOpeningConfirmBtn" disabled>Delete Permanently</button>
+                                </div>
+                            </form>
+                        </div>
+                    </div>
+                </div>
             <?php endif; ?>
         <?php endif; ?>
     </section>
@@ -1087,6 +1319,9 @@ $activeNav = 'home';
     <section id="profiles" class="mb-5">
         <div class="d-flex flex-wrap justify-content-between align-items-end gap-2 mb-3">
             <div><h2 class="h4 mb-0">Production Profiles</h2><p class="text-secondary mb-0">Explore registered production houses and their public details.</p></div>
+            <?php if ($house !== null): ?>
+                <button type="button" class="btn btn-outline-light btn-sm fw-semibold" data-bs-toggle="modal" data-bs-target="#editHouseModal" data-edit-source="profiles">Edit Production House</button>
+            <?php endif; ?>
         </div>
         <div class="card bg-dark border-secondary mb-3"><div class="card-body"><div class="small text-secondary">Registered Production Houses</div><div class="h3 mb-0"><?= $activeHouseCount ?></div></div></div>
         <?php if (!$allHouses): ?>
@@ -1105,12 +1340,18 @@ $activeNav = 'home';
                     }
                     $pOpenCount = (int) ($profileHouse['active_opening_count'] ?? 0);
                     $pRegistered = public_format_date($profileHouse['created_at']);
+                    $pLogoUrl = $prodMediaUrl($profileHouse['logo_url'] ?? '');
+                    $pInitials = portal_initials((string) $profileHouse['name'], '');
                     ?>
                     <div class="col">
                         <div class="card bg-dark border-secondary h-100">
                             <div class="card-body d-flex flex-column gap-2">
                                 <div class="d-flex align-items-center gap-2">
-                                    <span class="badge text-bg-secondary p-3"><?= $e(portal_initials((string) $profileHouse['name'], '')) ?></span>
+                                    <?php if ($pLogoUrl !== ''): ?>
+                                        <img src="<?= $e($pLogoUrl) ?>" alt="<?= $e($profileHouse['name']) ?> logo" width="44" height="44" class="rounded-2 flex-shrink-0 ts-house-logo-img">
+                                    <?php else: ?>
+                                        <span class="badge text-bg-secondary p-3"><?= $e($pInitials) ?></span>
+                                    <?php endif; ?>
                                     <div class="min-w-0">
                                         <h6 class="mb-0 text-truncate"><?= $e($profileHouse['name']) ?></h6>
                                         <small class="text-secondary"><?= $e($pLocation !== '' ? $pLocation : 'Location not specified') ?></small>
@@ -1135,6 +1376,8 @@ $activeNav = 'home';
                                     data-house-openings="<?= $pOpenCount ?> active <?= $pOpenCount === 1 ? 'opening' : 'openings' ?>"
                                     data-house-registered="Registered <?= $e($pRegistered) ?>"
                                     data-house-website="<?= $e($pWebsite) ?>"
+                                    data-house-logo="<?= $e($pLogoUrl) ?>"
+                                    data-house-initials="<?= $e($pInitials) ?>"
                                 >View profile</button>
                             </div>
                         </div>
@@ -1146,11 +1389,16 @@ $activeNav = 'home';
 
     <div class="modal fade" id="houseProfileModal" tabindex="-1" aria-labelledby="houseProfileModalTitle" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content text-light border-secondary" style="background-color:#101111 !important;">
+            <div class="modal-content text-light border-secondary">
                 <div class="modal-header border-secondary">
-                    <div>
-                        <h5 class="modal-title mb-0" id="houseProfileModalTitle">Production House</h5>
-                        <small class="text-secondary" id="houseProfileModalLocation"></small>
+                    <div class="d-flex align-items-center gap-3 min-w-0">
+                        <div id="houseProfileModalLogo" class="ts-house-logo-preview d-inline-flex align-items-center justify-content-center" style="width:48px;height:48px;border-radius:10px;">
+                            <span class="fw-semibold text-secondary small">TS</span>
+                        </div>
+                        <div class="min-w-0">
+                            <h5 class="modal-title mb-0 text-truncate" id="houseProfileModalTitle">Production House</h5>
+                            <small class="text-secondary" id="houseProfileModalLocation"></small>
+                        </div>
                     </div>
                     <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
@@ -1163,6 +1411,10 @@ $activeNav = 'home';
                     <div id="houseProfileModalWebsiteWrap" hidden>
                         <a href="#" id="houseProfileModalWebsite" target="_blank" rel="noopener noreferrer" class="btn btn-outline-light btn-sm">Visit website</a>
                     </div>
+                    <div id="houseProfileModalOpeningsListWrap" hidden>
+                        <div class="small text-uppercase text-secondary fw-semibold mb-2">Active Public Openings</div>
+                        <div id="houseProfileModalOpeningsList" class="d-flex flex-column gap-2"></div>
+                    </div>
                 </div>
                 <div class="modal-footer border-secondary">
                     <button type="button" class="btn btn-outline-secondary btn-sm" data-bs-dismiss="modal">Close</button>
@@ -1170,21 +1422,93 @@ $activeNav = 'home';
             </div>
         </div>
     </div>
+
+    <?php if ($house !== null): ?>
+        <div class="modal fade ts-edit-house-modal" id="editHouseModal" tabindex="-1" aria-labelledby="editHouseModalTitle" aria-hidden="true" data-auto-open-edit-house="<?= $showEditHouse ? '1' : '0' ?>">
+            <div class="modal-dialog modal-dialog-centered modal-lg">
+                <div class="modal-content text-light">
+                    <form method="post" action="house_setup.php" enctype="multipart/form-data" novalidate>
+                        <?= portal_csrf_input() ?>
+                        <input type="hidden" name="action" value="update_house">
+                        <input type="hidden" name="house_id" value="<?= (int) $house['id'] ?>">
+                        <input type="hidden" name="return_section" id="editHouseReturnSection" value="<?= $e($editHouseSource) ?>">
+                        <div class="modal-header border-secondary">
+                            <div>
+                                <h5 class="modal-title mb-0" id="editHouseModalTitle">Edit Production House</h5>
+                                <small class="text-secondary">Update your production house details displayed across Home and Production Profiles.</small>
+                            </div>
+                            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                        </div>
+                        <div class="modal-body">
+                            <div class="row g-3">
+                                <div class="col-12 d-flex flex-wrap align-items-center gap-3 pb-2 border-bottom border-secondary">
+                                    <div class="ts-house-logo-preview d-inline-flex align-items-center justify-content-center" id="editHouseLogoPreview" data-original-src="<?= $e($accountLogoUrl) ?>" data-initials="<?= $e($accountInitials) ?>">
+                                        <?php if ($accountLogoUrl !== ''): ?>
+                                            <img src="<?= $e($accountLogoUrl) ?>" alt="<?= $e($accountName) ?> logo">
+                                        <?php else: ?>
+                                            <span class="fw-semibold text-secondary fs-5"><?= $e($accountInitials) ?></span>
+                                        <?php endif; ?>
+                                    </div>
+                                    <div class="flex-grow-1 min-w-0">
+                                        <label for="editHouseLogoFile" class="form-label small fw-semibold mb-1">Production House Logo / Profile Picture</label>
+                                        <input type="file" id="editHouseLogoFile" name="logo_file" accept=".jpg,.jpeg,.png,.webp" class="form-control form-control-sm bg-dark text-light border-secondary">
+                                        <div class="form-text text-secondary mb-0">Choose a JPG, PNG, or WebP photo (max 3 MB). Leave empty to keep your current logo.</div>
+                                        <div class="small text-danger mt-1" id="editHouseLogoError" hidden></div>
+                                    </div>
+                                </div>
+                                <div class="col-md-6">
+                                    <label for="editHouseName" class="form-label small fw-semibold">Production house name <span class="text-warning">*</span></label>
+                                    <input type="text" id="editHouseName" name="name" maxlength="200" required class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['name']) ?>">
+                                </div>
+                                <div class="col-md-3">
+                                    <label for="editHouseCity" class="form-label small fw-semibold">City</label>
+                                    <input type="text" id="editHouseCity" name="city" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['city']) ?>">
+                                </div>
+                                <div class="col-md-3">
+                                    <label for="editHouseCountry" class="form-label small fw-semibold">Country</label>
+                                    <input type="text" id="editHouseCountry" name="country" maxlength="120" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['country']) ?>">
+                                </div>
+                                <div class="col-12">
+                                    <label for="editHouseDescription" class="form-label small fw-semibold">Description</label>
+                                    <textarea id="editHouseDescription" name="description" rows="3" maxlength="5000" class="form-control bg-dark text-light border-secondary"><?= $e($houseForm['description']) ?></textarea>
+                                </div>
+                                <div class="col-12">
+                                    <label for="editHouseWebsite" class="form-label small fw-semibold">Website URL</label>
+                                    <input type="url" id="editHouseWebsite" name="website_url" maxlength="2048" placeholder="https://example.com" class="form-control bg-dark text-light border-secondary" value="<?= $e($houseForm['website_url']) ?>">
+                                </div>
+                            </div>
+                        </div>
+                        <div class="modal-footer border-secondary">
+                            <button type="button" class="btn btn-outline-secondary fw-semibold" data-bs-dismiss="modal">Cancel</button>
+                            <button type="submit" class="btn btn-warning fw-semibold px-4">Save Changes</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        </div>
+    <?php endif; ?>
 </main>
 <footer class="border-top border-secondary text-center text-secondary small py-3">TalentSpread &middot; Production Portal</footer>
 </div>
-<nav class="bottom-nav d-lg-none fixed-bottom border-top px-2 py-1 d-flex justify-content-around align-items-center" aria-label="Mobile navigation">
-    <a href="#home" data-prod-nav="home" class="bottom-link active d-flex flex-column align-items-center gap-1 px-2 py-1 small">
+<nav class="bottom-nav d-lg-none fixed-bottom border-top px-1 py-1 d-flex justify-content-around align-items-center" aria-label="Mobile navigation">
+    <a href="#home" data-prod-nav="home" class="bottom-link active d-flex flex-column align-items-center gap-1 px-1 py-1 small">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/></svg>
         <span>Home</span>
     </a>
-    <a href="#openings" data-prod-nav="openings" class="bottom-link d-flex flex-column align-items-center gap-1 px-2 py-1 small">
+    <a href="#search" data-prod-nav="search" class="bottom-link d-flex flex-column align-items-center gap-1 px-1 py-1 small">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+        <span>Search</span>
+    </a>
+    <a href="#openings" data-prod-nav="openings" class="bottom-link d-flex flex-column align-items-center gap-1 px-1 py-1 small">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="7" width="20" height="14" rx="2"/><path d="M16 7V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v2"/></svg>
         <span>Openings</span>
     </a>
-    <a href="#applications" data-prod-nav="applications" class="bottom-link d-flex flex-column align-items-center gap-1 px-2 py-1 small">
+    <a href="#applications" data-prod-nav="applications" class="bottom-link position-relative d-flex flex-column align-items-center gap-1 px-2 py-1 small">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6"/></svg>
         <span>Apps</span>
+        <?php if ($applicationCount > 0): ?>
+            <span class="ts-nav-app-badge ts-nav-app-badge-mobile" aria-label="<?= $e($appBadgeAria) ?>" title="<?= $e($appBadgeAria) ?>"><?= $e($appBadgeLabel) ?></span>
+        <?php endif; ?>
     </a>
     <a href="#profiles" data-prod-nav="profiles" class="bottom-link d-flex flex-column align-items-center gap-1 px-2 py-1 small">
         <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 21h18"/><path d="M5 21V7l8-4v18"/><path d="M19 21V11l-6-4"/></svg>

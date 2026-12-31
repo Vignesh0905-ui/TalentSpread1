@@ -6,7 +6,7 @@
   }
 
   /* ---------- Single-page navigation (hash based) ---------- */
-  const PAGES = ['home', 'upload', 'message', 'application', 'profile', 'connection', 'settings'];
+  const PAGES = ['home', 'search', 'upload', 'message', 'application', 'profile', 'connection', 'settings'];
 
   function route() {
     let id = (location.hash || '#home').slice(1);
@@ -370,8 +370,7 @@
       return makeFallback();
     };
 
-    const openTalentProfile = (peerUserId) => {
-      const p = connProfileById.get(String(peerUserId));
+    const openTalentProfileData = (p) => {
       const modalEl = document.getElementById('talentProfileModal');
       if (!p || !modalEl) return;
 
@@ -493,6 +492,11 @@
         window.bootstrap.Modal.getOrCreateInstance(modalEl).show();
       }
     };
+    const openTalentProfile = (peerUserId) => {
+      const p = connProfileById.get(String(peerUserId));
+      if (p) openTalentProfileData(p);
+    };
+    window.__tsOpenTalentProfileData = openTalentProfileData;
 
     const tpMsgBtn = document.getElementById('tpModalMessageBtn');
     if (tpMsgBtn) {
@@ -820,6 +824,32 @@
         return data;
       };
 
+      const setAvatarEl = (container, avatarUrl, initials, altText) => {
+        if (!container) return;
+        const safeInit = (initials || 'TS').toString().trim() || 'TS';
+        const url = (avatarUrl || '').toString().trim();
+        container.innerHTML = '';
+        if (url && /^(https?:\/\/|\.\.\/uploads\/)/i.test(url)) {
+          const img = document.createElement('img');
+          img.src = url;
+          img.alt = altText || 'Talent avatar';
+          img.className = 'w-100 h-100';
+          img.style.objectFit = 'cover';
+          img.style.objectPosition = 'center';
+          img.style.display = 'block';
+          img.addEventListener('error', () => {
+            if (img.parentNode === container) {
+              container.innerHTML = '';
+              container.textContent = safeInit;
+            }
+          }, { once: true });
+          container.appendChild(img);
+        } else {
+          container.textContent = safeInit;
+        }
+      };
+      window.__tsSetAvatarEl = setAvatarEl;
+
       const renderConversations = (items) => {
         if (!convList) return;
         convList.innerHTML = '';
@@ -838,10 +868,10 @@
           if (isActive) btn.style.backgroundColor = '#18191a';
 
           const badge = document.createElement('span');
-          badge.className = 'rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0';
+          badge.className = 'rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0 overflow-hidden';
           badge.style.width = '40px';
           badge.style.height = '40px';
-          badge.textContent = c.peer_initials || 'TS';
+          setAvatarEl(badge, c.peer_avatar, c.peer_initials || 'TS', c.peer_name || 'Talent');
 
           const meta = document.createElement('div');
           meta.className = 'min-w-0 flex-fill';
@@ -926,7 +956,7 @@
         showFeedback('');
         try {
           const data = await fetchJson('message_actions.php?action=get_messages&conversation_id=' + encodeURIComponent(convId));
-          if (peerAvatar) peerAvatar.textContent = data.conversation.peer_initials || 'TS';
+          if (peerAvatar) setAvatarEl(peerAvatar, data.conversation.peer_avatar, data.conversation.peer_initials || 'TS', data.conversation.peer_name || 'Talent');
           if (peerName) peerName.textContent = data.conversation.peer_name;
           if (peerMeta) peerMeta.textContent = data.conversation.peer_category || 'Talent Member';
           if (refreshBtn) refreshBtn.hidden = false;
@@ -985,13 +1015,23 @@
                   const row = document.createElement('button');
                   row.type = 'button';
                   row.className = 'btn btn-sm btn-surface text-start d-flex justify-content-between align-items-center gap-2';
+                  const left = document.createElement('span');
+                  left.className = 'd-flex align-items-center gap-2 min-w-0';
+                  const av = document.createElement('span');
+                  av.className = 'rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center fw-semibold flex-shrink-0 overflow-hidden';
+                  av.style.width = '28px';
+                  av.style.height = '28px';
+                  av.style.fontSize = '0.7rem';
+                  setAvatarEl(av, t.avatar, t.initials || 'TS', t.name || 'Talent');
                   const label = document.createElement('span');
                   label.className = 'text-truncate';
                   label.textContent = t.name + (t.category ? ' · ' + t.category : '');
+                  left.appendChild(av);
+                  left.appendChild(label);
                   const cta = document.createElement('span');
                   cta.className = 'small text-secondary flex-shrink-0';
                   cta.textContent = 'Chat';
-                  row.appendChild(label);
+                  row.appendChild(left);
                   row.appendChild(cta);
                   row.addEventListener('click', () => startConversation(t.id));
                   searchResults.appendChild(row);
@@ -1057,6 +1097,126 @@
       window.addEventListener('beforeunload', () => clearInterval(pollTimer));
     }
 
+    /* Sidebar Talent Account Search & Read-Only Profile Discovery */
+    const tsSearchInput = document.getElementById('ts-talent-search-input');
+    const tsSearchStatus = document.getElementById('ts-talent-search-status');
+    const tsSearchResults = document.getElementById('ts-talent-search-results');
+    if (tsSearchInput && tsSearchStatus && tsSearchResults) {
+      let tsSearchTimer = null;
+      let tsSearchSeq = 0;
+
+      const setSearchStatus = (text, isError = false) => {
+        tsSearchStatus.textContent = text;
+        tsSearchStatus.className = 'small ' + (isError ? 'text-danger' : 'text-on-surface-variant');
+      };
+
+      const renderSearchResults = (items, query) => {
+        tsSearchResults.innerHTML = '';
+        if (!Array.isArray(items) || items.length === 0) {
+          setSearchStatus(query ? `No talent accounts found matching "${query}".` : 'No other talent accounts are available right now.');
+          return;
+        }
+        setSearchStatus(`${items.length} matching talent ${items.length === 1 ? 'account' : 'accounts'}${query ? ` for "${query}"` : ''}.`);
+        items.forEach((t) => {
+          const btn = document.createElement('button');
+          btn.type = 'button';
+          btn.className = 'ts-search-result-row w-100 text-start d-flex align-items-center gap-3 px-2 py-3 border-0 border-bottom bg-transparent';
+          btn.setAttribute('data-talent-user-id', String(t.user_id));
+
+          const avWrap = document.createElement('span');
+          avWrap.className = 'rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center small fw-semibold text-on-surface flex-shrink-0 overflow-hidden';
+          avWrap.style.width = '44px';
+          avWrap.style.height = '44px';
+          if (t.avatar && /^(https?:\/\/|\.\.\/uploads\/)/i.test(t.avatar)) {
+            const img = document.createElement('img');
+            img.src = t.avatar;
+            img.alt = t.name || 'Talent avatar';
+            img.className = 'w-100 h-100';
+            img.style.objectFit = 'cover';
+            img.addEventListener('error', () => {
+              avWrap.innerHTML = '';
+              avWrap.textContent = t.initials || 'TS';
+            }, { once: true });
+            avWrap.appendChild(img);
+          } else {
+            avWrap.textContent = t.initials || 'TS';
+          }
+
+          const meta = document.createElement('div');
+          meta.className = 'min-w-0 flex-fill';
+          const nameEl = document.createElement('div');
+          nameEl.className = 'fw-semibold text-on-surface text-truncate';
+          nameEl.textContent = t.name || 'Talent Member';
+          const subEl = document.createElement('div');
+          subEl.className = 'small text-on-surface-variant text-truncate';
+          subEl.textContent = [t.category || 'Talent', t.location || ''].filter(Boolean).join(' · ');
+          meta.appendChild(nameEl);
+          meta.appendChild(subEl);
+          if (t.headline) {
+            const hlEl = document.createElement('div');
+            hlEl.className = 'small text-on-surface-variant text-truncate mt-1';
+            hlEl.textContent = t.headline;
+            meta.appendChild(hlEl);
+          }
+
+          const action = document.createElement('span');
+          action.className = 'small fw-semibold text-secondary flex-shrink-0';
+          action.textContent = 'View Profile';
+
+          btn.appendChild(avWrap);
+          btn.appendChild(meta);
+          btn.appendChild(action);
+          btn.addEventListener('click', async () => {
+            btn.disabled = true;
+            try {
+              const res = await fetch('message_actions.php?action=get_talent_profile&user_id=' + encodeURIComponent(String(t.user_id)), { credentials: 'same-origin' });
+              const data = await res.json().catch(() => ({ ok: false, error: 'Unable to load profile.' }));
+              if (!res.ok || !data.ok || !data.profile) {
+                throw new Error(data.error || 'Unable to load profile.');
+              }
+              if (typeof window.__tsOpenTalentProfileData === 'function') {
+                window.__tsOpenTalentProfileData(data.profile);
+              }
+            } catch (err) {
+              setSearchStatus(err.message || 'Could not load that talent profile.', true);
+            } finally {
+              btn.disabled = false;
+            }
+          });
+          tsSearchResults.appendChild(btn);
+        });
+      };
+
+      const runTalentSearch = async () => {
+        const q = tsSearchInput.value.trim();
+        const mySeq = ++tsSearchSeq;
+        if (q === '') {
+          tsSearchResults.innerHTML = '';
+          setSearchStatus('Start typing to search registered talent accounts.');
+          return;
+        }
+        setSearchStatus('Searching...');
+        try {
+          const res = await fetch('message_actions.php?action=discover_talents&q=' + encodeURIComponent(q), { credentials: 'same-origin' });
+          const data = await res.json().catch(() => ({ ok: false, error: 'Unexpected server response.' }));
+          if (mySeq !== tsSearchSeq) return;
+          if (!res.ok || !data.ok) {
+            throw new Error(data.error || 'Search failed.');
+          }
+          renderSearchResults(data.talents, q);
+        } catch (err) {
+          if (mySeq !== tsSearchSeq) return;
+          tsSearchResults.innerHTML = '';
+          setSearchStatus(err.message || 'Search is temporarily unavailable. Please try again.', true);
+        }
+      };
+
+      tsSearchInput.addEventListener('input', () => {
+        if (tsSearchTimer) clearTimeout(tsSearchTimer);
+        tsSearchTimer = setTimeout(runTalentSearch, 220);
+      });
+    }
+
     /* Cursor-following spotlight for portal cards */
     const cardSelector = [
       '.bg-surface-container.border.rounded-3',
@@ -1093,6 +1253,41 @@
         card.style.setProperty('--spot-x', '50%');
         card.style.setProperty('--spot-y', '50%');
       }, { passive: true });
+    });
+
+    /* Global Dark / Light theme toggle (shared talentspread_theme key) */
+    const THEME_KEY = 'talentspread_theme';
+    const applyPortalTheme = (theme, persist) => {
+      const next = theme === 'light' ? 'light' : 'dark';
+      document.documentElement.setAttribute('data-theme', next);
+      document.documentElement.setAttribute('data-bs-theme', next);
+      const meta = document.querySelector('meta[name="theme-color"]');
+      if (meta) meta.setAttribute('content', next === 'light' ? '#ffffff' : '#07080a');
+      const label = next === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+      const textLabel = next === 'light' ? 'Dark Mode' : 'Light Mode';
+      document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+        btn.setAttribute('aria-label', label);
+        btn.setAttribute('title', label);
+        btn.setAttribute('aria-pressed', next === 'light' ? 'true' : 'false');
+        const span = btn.querySelector('.ts-theme-label');
+        if (span) span.textContent = textLabel;
+      });
+      if (persist) {
+        try { window.localStorage.setItem(THEME_KEY, next); } catch (_) {}
+      }
+    };
+    const initialTheme = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+    applyPortalTheme(initialTheme, false);
+    document.querySelectorAll('[data-theme-toggle]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const cur = document.documentElement.getAttribute('data-theme') === 'light' ? 'light' : 'dark';
+        applyPortalTheme(cur === 'light' ? 'dark' : 'light', true);
+      });
+    });
+    window.addEventListener('storage', (event) => {
+      if (event.key === THEME_KEY) {
+        applyPortalTheme(event.newValue === 'light' ? 'light' : 'dark', false);
+      }
     });
   });
   

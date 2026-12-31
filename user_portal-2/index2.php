@@ -297,19 +297,20 @@ $mediaIcons = [
 ?>
 
 <!DOCTYPE html>
-<html lang="en" data-bs-theme="dark">
+<html lang="en" data-theme="dark" data-bs-theme="dark">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <meta name="theme-color" content="#07080a">
   <meta name="description" content="TalentSpread User Portal">
   <title>TalentSpread — User Portal</title>
+  <script>(function(){try{var t=localStorage.getItem('talentspread_theme');t=(t==='light'||t==='dark')?t:'dark';var r=document.documentElement;r.setAttribute('data-theme',t);r.setAttribute('data-bs-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#07080a');}catch(e){document.documentElement.setAttribute('data-theme','dark');document.documentElement.setAttribute('data-bs-theme','dark');}})();</script>
 
   <!-- Bootstrap 5.3.8 -->
   <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.8/dist/css/bootstrap.min.css" rel="stylesheet">
   <link href="https://fonts.googleapis.com/css2?family=Red+Hat+Text:wght@500;600;700&amp;family=Instrument+Sans:wght@400;500;600;700&amp;family=Source+Code+Pro:wght@500&amp;display=swap" rel="stylesheet">
   <script src="https://unpkg.com/lucide@latest"></script>
-  <script src="javascript2.js" defer></script>
+  <script src="javascript2.js?v=<?= (int) filemtime(__DIR__ . '/javascript2.js') ?>" defer></script>
 
   <link rel="stylesheet" href="style2.css?v=<?= (int) filemtime(__DIR__ . '/style2.css') ?>">
 </head>
@@ -333,6 +334,10 @@ $mediaIcons = [
         <a href="#home" data-nav="home" title="Home" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
           <i data-lucide="home" width="18" height="18" aria-hidden="true"></i>
           <span class="sidebar-label">Home</span>
+        </a>
+        <a href="#search" data-nav="search" title="Search" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
+          <i data-lucide="search" width="18" height="18" aria-hidden="true"></i>
+          <span class="sidebar-label">Search</span>
         </a>
         <a href="#upload" data-nav="upload" title="Upload" class="side-link d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state">
           <i data-lucide="upload-cloud" width="18" height="18" aria-hidden="true"></i>
@@ -361,6 +366,11 @@ $mediaIcons = [
           <i data-lucide="settings" width="18" height="18" aria-hidden="true"></i>
           <span class="sidebar-label">Settings</span>
         </a>
+        <button type="button" data-theme-toggle title="Switch to light mode" aria-label="Switch to light mode" class="side-link ts-side-theme-btn d-flex align-items-center gap-3 px-3 py-2 rounded-2 fw-medium transition-state border-0 bg-transparent text-start w-100">
+          <svg class="ts-icon-sun flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+          <svg class="ts-icon-moon flex-shrink-0" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+          <span class="sidebar-label ts-theme-label">Light Mode</span>
+        </button>
       </nav>
     </div>
 
@@ -399,6 +409,10 @@ $mediaIcons = [
       <span class="fw-semibold font-headline text-on-surface">TalentSpread</span>
     </a>
     <div class="d-flex align-items-center gap-2">
+      <button type="button" class="btn btn-sm btn-surface ts-theme-toggle-mobile d-inline-flex align-items-center justify-content-center" data-theme-toggle aria-label="Switch to light mode" title="Switch to light mode">
+        <svg class="ts-icon-sun" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+        <svg class="ts-icon-moon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+      </button>
       <a href="#settings" data-nav="settings" class="btn btn-sm btn-surface" aria-label="Settings">
         <i data-lucide="settings" width="16" height="16" aria-hidden="true"></i>
       </a>
@@ -632,6 +646,34 @@ $mediaIcons = [
         <?php endif; ?>
       </section>
     </section>
+  </main>
+
+  <!-- =====================================================================
+       SECTION 1B — SEARCH (Real Database-Driven Talent Account Discovery)
+       ===================================================================== -->
+  <main id="search" class="page flex-fill min-w-0 p-3 p-sm-4 p-lg-5 w-100 mx-auto d-flex flex-column gap-4" style="max-width:64rem" hidden>
+    <header class="d-flex flex-column gap-1">
+      <h1 class="fs-2 fw-bold text-on-surface mb-0">Search Talents</h1>
+      <p class="text-on-surface-variant mb-0">Discover registered talent accounts by name, category, or location.</p>
+    </header>
+
+    <div class="position-relative">
+      <label class="d-block mb-0">
+        <span class="visually-hidden">Search talent accounts</span>
+        <span class="position-absolute top-50 start-0 translate-middle-y ms-3 text-on-surface-variant d-inline-flex pe-none">
+          <i data-lucide="search" width="18" height="18" aria-hidden="true"></i>
+        </span>
+        <input id="ts-talent-search-input" type="search" maxlength="120" autocomplete="off"
+               placeholder="Search by name, category, or city..."
+               class="form-control form-control-lg field-low rounded-3 ps-5 ts-search-input">
+      </label>
+    </div>
+
+    <div id="ts-talent-search-status" class="small text-on-surface-variant" role="status" aria-live="polite">
+      Start typing to search registered talent accounts.
+    </div>
+
+    <div id="ts-talent-search-results" class="ts-search-results-list d-flex flex-column" aria-label="Search results"></div>
   </main>
 
   <main id="upload" class="page flex-fill min-w-0 p-3 p-sm-4 p-lg-5 w-100 mx-auto" style="max-width:64rem" hidden>
@@ -968,7 +1010,7 @@ $mediaIcons = [
       <section aria-label="Active chat" class="col-md-7 col-lg-8 bg-surface-container border rounded-3 d-flex flex-column justify-content-between shadow-lg overflow-hidden" style="min-height:420px">
         <header id="msg-active-header" class="px-4 py-3 bg-surface-container-low border-bottom d-flex align-items-center justify-content-between gap-3">
           <div class="d-flex align-items-center gap-3 min-w-0">
-            <span id="msg-peer-avatar" class="rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0" style="width:40px;height:40px">TS</span>
+            <span id="msg-peer-avatar" class="rounded-circle border border-secondary bg-surface-container-high d-inline-flex align-items-center justify-content-center small fw-semibold flex-shrink-0 overflow-hidden" style="width:40px;height:40px">TS</span>
             <div class="min-w-0">
               <h2 id="msg-peer-name" class="fs-6 fw-semibold text-on-surface text-truncate mb-0">Select a conversation</h2>
               <p id="msg-peer-meta" class="small text-on-surface-variant mb-0">Search for a talent on the left to start chatting.</p>
@@ -1971,45 +2013,45 @@ $mediaIcons = [
         No creators match your current search or filters.
       </div>
     <?php endif; ?>
+  </main>
 
-    <!-- Visual Talent Profile Modal (in-page, zero private contact exposure) -->
-    <div class="modal fade" id="talentProfileModal" tabindex="-1" aria-labelledby="tpModalName" aria-hidden="true">
-      <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
-        <div class="modal-content text-on-surface border" style="background-color:#101111 !important;border-color:#282a2c !important">
-          <div class="modal-header border-bottom" style="border-color:#282a2c !important">
-            <div class="d-flex align-items-center gap-3 min-w-0">
-              <div id="tpModalAvatarWrap" class="flex-shrink-0"></div>
-              <div class="min-w-0">
-                <h2 class="modal-title fs-5 fw-semibold mb-0" id="tpModalName">Talent Profile</h2>
-                <p class="small text-secondary mb-0" id="tpModalCategory"></p>
-              </div>
-            </div>
-            <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close profile"></button>
-          </div>
-          <div class="modal-body d-flex flex-column gap-3">
-            <div class="d-flex flex-wrap gap-2" id="tpModalBadges"></div>
-            <p class="fw-medium text-on-surface mb-0" id="tpModalHeadline"></p>
-            <p class="small text-on-surface-variant mb-0" id="tpModalBio" style="white-space:pre-line"></p>
-            <div id="tpModalSkillsWrap" hidden>
-              <h3 class="small text-uppercase text-secondary fw-semibold mb-2">Skills</h3>
-              <div id="tpModalSkills" class="d-flex flex-wrap gap-2"></div>
-            </div>
-            <div id="tpModalShowreelWrap" hidden>
-              <a id="tpModalShowreel" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-surface fw-semibold">Open Showreel</a>
-            </div>
-            <div id="tpModalPortfolioWrap" hidden>
-              <h3 class="small text-uppercase text-secondary fw-semibold mb-2">Portfolio</h3>
-              <div id="tpModalPortfolio" class="row g-3"></div>
+  <!-- Shared Read-Only Visual Talent Profile Modal (used by #search and #connection; zero private contact exposure) -->
+  <div class="modal fade" id="talentProfileModal" tabindex="-1" aria-labelledby="tpModalName" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-lg modal-dialog-scrollable">
+      <div class="modal-content text-on-surface border">
+        <div class="modal-header border-bottom">
+          <div class="d-flex align-items-center gap-3 min-w-0">
+            <div id="tpModalAvatarWrap" class="flex-shrink-0"></div>
+            <div class="min-w-0">
+              <h2 class="modal-title fs-5 fw-semibold mb-0" id="tpModalName">Talent Profile</h2>
+              <p class="small text-secondary mb-0" id="tpModalCategory"></p>
             </div>
           </div>
-          <div class="modal-footer border-top" style="border-color:#282a2c !important">
-            <button type="button" class="btn btn-sm btn-surface fw-semibold" data-bs-dismiss="modal">Close</button>
-            <button type="button" id="tpModalMessageBtn" class="btn btn-sm btn-violet fw-semibold" data-peer-user-id="">Message Talent</button>
+          <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close profile"></button>
+        </div>
+        <div class="modal-body d-flex flex-column gap-3">
+          <div class="d-flex flex-wrap gap-2" id="tpModalBadges"></div>
+          <p class="fw-medium text-on-surface mb-0" id="tpModalHeadline"></p>
+          <p class="small text-on-surface-variant mb-0" id="tpModalBio" style="white-space:pre-line"></p>
+          <div id="tpModalSkillsWrap" hidden>
+            <h3 class="small text-uppercase text-secondary fw-semibold mb-2">Skills</h3>
+            <div id="tpModalSkills" class="d-flex flex-wrap gap-2"></div>
           </div>
+          <div id="tpModalShowreelWrap" hidden>
+            <a id="tpModalShowreel" href="#" target="_blank" rel="noopener noreferrer" class="btn btn-sm btn-surface fw-semibold">Open Showreel</a>
+          </div>
+          <div id="tpModalPortfolioWrap" hidden>
+            <h3 class="small text-uppercase text-secondary fw-semibold mb-2">Portfolio</h3>
+            <div id="tpModalPortfolio" class="row g-3"></div>
+          </div>
+        </div>
+        <div class="modal-footer border-top">
+          <button type="button" class="btn btn-sm btn-surface fw-semibold" data-bs-dismiss="modal">Close</button>
+          <button type="button" id="tpModalMessageBtn" class="btn btn-sm btn-violet fw-semibold" data-peer-user-id="">Message Talent</button>
         </div>
       </div>
     </div>
-  </main>
+  </div>
 
   <!-- =====================================================================
        SECTION 7 — SETTINGS
@@ -2229,12 +2271,16 @@ $mediaIcons = [
   </div><!-- /.portal-content-wrap -->
 
   <!-- Mobile Bottom Navigation -->
-  <nav class="bottom-nav d-lg-none fixed-bottom border-top px-2 py-1 d-flex justify-content-around align-items-center" aria-label="Mobile navigation">
-    <a href="#home" data-nav="home" class="bottom-link d-flex flex-column align-items-center gap-1 px-2 py-1 small">
+  <nav class="bottom-nav d-lg-none fixed-bottom border-top px-1 py-1 d-flex justify-content-around align-items-center" aria-label="Mobile navigation">
+    <a href="#home" data-nav="home" class="bottom-link d-flex flex-column align-items-center gap-1 px-1 py-1 small">
       <i data-lucide="home" width="18" height="18" aria-hidden="true"></i>
       <span>Home</span>
     </a>
-    <a href="#upload" data-nav="upload" class="bottom-link d-flex flex-column align-items-center gap-1 px-2 py-1 small">
+    <a href="#search" data-nav="search" class="bottom-link d-flex flex-column align-items-center gap-1 px-1 py-1 small">
+      <i data-lucide="search" width="18" height="18" aria-hidden="true"></i>
+      <span>Search</span>
+    </a>
+    <a href="#upload" data-nav="upload" class="bottom-link d-flex flex-column align-items-center gap-1 px-1 py-1 small">
       <i data-lucide="upload-cloud" width="18" height="18" aria-hidden="true"></i>
       <span>Upload</span>
     </a>

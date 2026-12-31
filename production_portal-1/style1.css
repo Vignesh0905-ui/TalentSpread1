@@ -9,8 +9,8 @@
     --ts-muted: #a1a1aa;
     --ts-red: #fc6464;
     --ts-red-deep: #b25660;
-    --ts-blue-glow: rgba(35, 105, 255, .19);
-    --ts-orange-glow: rgba(255, 112, 45, .13);
+    --ts-blue-glow: rgba(89, 112, 255, .16);
+    --ts-orange-glow: rgba(255, 111, 65, .13);
 }
 
 html {
@@ -28,18 +28,19 @@ body {
     font-family: "Instrument Sans", "Red Hat Text", system-ui, sans-serif;
 }
 
-/* 1. Ambient Radial Glow */
+/* 1. Ambient Radial Glow — matched to User Portal canonical blue/red dark ambient */
 body::before {
     content: "";
     position: fixed;
-    inset: -25%;
-    z-index: -2;
+    inset: -18%;
+    z-index: -1;
     pointer-events: none;
     background:
-        radial-gradient(ellipse at 12% 18%, var(--ts-blue-glow), transparent 34%),
-        radial-gradient(ellipse at 86% 72%, var(--ts-orange-glow), transparent 34%),
-        radial-gradient(ellipse at 55% 5%, rgba(255, 65, 85, .07), transparent 28%);
-    filter: blur(65px);
+        radial-gradient(ellipse at 16% 18%, rgba(255, 111, 65, .13), transparent 28%),
+        radial-gradient(ellipse at 82% 24%, rgba(89, 112, 255, .16), transparent 30%),
+        radial-gradient(ellipse at 70% 88%, rgba(255, 111, 65, .09), transparent 27%),
+        radial-gradient(ellipse at 28% 76%, rgba(91, 112, 255, .10), transparent 30%);
+    filter: blur(34px);
     animation: tsAmbientDrift 18s ease-in-out infinite alternate;
 }
 
@@ -47,7 +48,7 @@ body::after {
     content: "";
     position: fixed;
     inset: 0;
-    z-index: -1;
+    z-index: -2;
     pointer-events: none;
     opacity: .2;
     background-image: radial-gradient(rgba(255,255,255,.12) .55px, transparent .55px);
@@ -56,9 +57,9 @@ body::after {
 }
 
 @keyframes tsAmbientDrift {
-    0% { transform: translate3d(-2%, -1%, 0) scale(1); }
-    50% { transform: translate3d(2%, 2%, 0) scale(1.08); }
-    100% { transform: translate3d(-1%, 3%, 0) scale(1.12); }
+    0% { transform: translate3d(-1.5%, -1%, 0) scale(1); }
+    50% { transform: translate3d(1.5%, 1%, 0) scale(1.045); }
+    100% { transform: translate3d(-.5%, 1.5%, 0) scale(1.02); }
 }
 
 .portal-blink {
@@ -100,7 +101,7 @@ body::after {
     background: rgba(252,100,100,.10);
 }
 
-/* 2. Glassmorphism + 3. Mouse Following Red Ambient Spotlight */
+/* 2. Selective dark-red neon experiment: borderless ordinary cards, luminous hero */
 .card {
     --mx: 50%;
     --my: 50%;
@@ -119,44 +120,43 @@ body::after {
         ),
         linear-gradient(
             145deg,
-            rgba(27,28,34,.88),
-            rgba(13,14,18,.84)
+            rgba(20, 21, 26, .88),
+            rgba(12, 13, 17, .86)
         ) !important;
 
-    border: 1px solid rgba(255,255,255,.10) !important;
+    border: 1px solid transparent !important;
     border-radius: 17px !important;
 
-    box-shadow: 0 10px 35px rgba(0,0,0,.16);
+    box-shadow: 0 8px 26px rgba(0, 0, 0, .28);
 
-    backdrop-filter: blur(17px);
-    -webkit-backdrop-filter: blur(17px);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
 
     transition:
         background .25s ease,
-        transform .38s cubic-bezier(.2,.8,.2,1),
-        border-color .35s ease,
-        box-shadow .35s ease;
+        transform .32s cubic-bezier(.2,.8,.2,1),
+        border-color .32s ease,
+        box-shadow .32s ease;
 }
 
-/* 4. Moving Glass Reflection */
+/* 4. Moving Glass Reflection (disabled on ordinary cards) */
 .card::before {
     content: "";
     position: absolute;
     inset: -120% -70%;
     z-index: 0;
     pointer-events: none;
-
+    opacity: 0;
     background: linear-gradient(
         115deg,
         transparent 42%,
-        rgba(255,255,255,.025) 46%,
-        rgba(255,255,255,.14) 50%,
-        rgba(255,255,255,.025) 54%,
+        rgba(255,255,255,.02) 46%,
+        rgba(255,255,255,.11) 50%,
+        rgba(255, 23, 56, .06) 54%,
         transparent 58%
     );
-
     transform: translateX(-55%) rotate(8deg);
-    animation: tsGlassReflection 9s ease-in-out infinite;
+    animation: none;
 }
 
 @keyframes tsGlassReflection {
@@ -164,7 +164,7 @@ body::after {
     68%, 100% { transform: translateX(55%) rotate(8deg); }
 }
 
-/* 5. Rotating Neon Border */
+/* 5. Rotating Dark-Red Neon Border (hidden on ordinary cards, retained on hero) */
 .card::after {
     content: "";
     position: absolute;
@@ -177,11 +177,12 @@ body::after {
     background: conic-gradient(
         from var(--ts-beam-angle, 0deg),
         transparent 0deg,
-        transparent 278deg,
-        rgba(252,100,100,.12) 300deg,
-        #fc6464 326deg,
-        #ffd0d0 338deg,
-        #fc6464 348deg,
+        transparent 272deg,
+        rgba(101, 0, 13, .38) 296deg,
+        #850012 316deg,
+        #E00022 332deg,
+        #FF1738 340deg,
+        #850012 350deg,
         transparent 360deg
     );
 
@@ -191,8 +192,9 @@ body::after {
     -webkit-mask-composite: xor;
     mask-composite: exclude;
 
-    opacity: .72;
-    animation: tsNeonRotate 7s linear infinite;
+    opacity: 0;
+    animation: none;
+    filter: drop-shadow(0 0 6px rgba(224, 0, 34, .65)) drop-shadow(0 0 14px rgba(101, 0, 13, .55));
 }
 
 @property --ts-beam-angle {
@@ -210,38 +212,104 @@ body::after {
     z-index: 1;
 }
 
-/* 6. Hover Animation */
+/* 6. Restrained hover on ordinary cards */
 .card:hover {
-    --spotlight-color: rgba(252, 100, 100, .20);
-
-    transform: translateY(-6px) scale(1.012);
-    border-color: rgba(252,100,100,.48) !important;
-
-    box-shadow:
-        0 0 0 1px rgba(252,100,100,.08),
-        0 0 17px rgba(252,70,80,.15),
-        0 0 38px rgba(252,70,80,.11),
-        0 18px 42px rgba(0,0,0,.34);
+    --spotlight-color: rgba(133, 0, 18, .18);
+    transform: translateY(-3px);
+    border-color: transparent !important;
+    box-shadow: 0 14px 36px rgba(0, 0, 0, .42);
 }
 
 .card .card-footer {
-    background: rgba(7,8,10,.34) !important;
-    border-color: rgba(255,255,255,.09) !important;
+    background: rgba(7,8,10,.32) !important;
+    border-color: rgba(255,255,255,.06) !important;
 }
 
+/* Retained & enhanced focal point: Production Hero Banner */
 #home > .card:first-child {
-    border-color: rgba(255,255,255,.15) !important;
+    border-color: rgba(133, 0, 18, .60) !important;
     box-shadow:
-        0 20px 65px rgba(0,0,0,.35),
-        0 0 35px rgba(35,105,255,.08);
+        inset 0 1px 0 rgba(255, 23, 56, .34),
+        0 0 0 1px rgba(101, 0, 13, .52),
+        0 0 22px rgba(224, 0, 34, .26),
+        0 0 54px rgba(101, 0, 13, .44),
+        0 24px 70px rgba(0, 0, 0, .55);
+}
+
+#home > .card:first-child::before {
+    opacity: .85;
+    animation: tsGlassReflection 10s ease-in-out infinite;
 }
 
 #home > .card:first-child::after {
-    opacity: .95;
+    opacity: .96;
+    animation: tsNeonRotate 7s linear infinite;
+}
+
+#home > .card:first-child:hover {
+    border-color: rgba(224, 0, 34, .76) !important;
+    box-shadow:
+        inset 0 1px 0 rgba(255, 23, 56, .48),
+        0 0 0 1px rgba(133, 0, 18, .68),
+        0 0 28px rgba(255, 23, 56, .32),
+        0 0 64px rgba(101, 0, 13, .52),
+        0 26px 76px rgba(0, 0, 0, .6);
 }
 
 #home > .card:first-child .card-body {
     text-shadow: 0 3px 24px rgba(0,0,0,.7);
+}
+
+/* Selective box removal: ordinary non-hero cards sit directly on dark page background.
+   Preserves #home > .card:first-child approved neon hero exactly as configured above. */
+section:not(#home) .card,
+#home > .card:not(:first-child),
+#home .row .card {
+    background: transparent !important;
+    background-color: transparent !important;
+    background-image: none !important;
+    border: 0 !important;
+    border-color: transparent !important;
+    box-shadow: none !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+}
+section:not(#home) .card:hover,
+#home > .card:not(:first-child):hover,
+#home .row .card:hover {
+    transform: translateY(-2px);
+    border-color: transparent !important;
+    box-shadow: none !important;
+}
+section:not(#home) .card .card-footer,
+#home > .card:not(:first-child) .card-footer,
+#home .row .card .card-footer {
+    background: transparent !important;
+    border-top: 1px solid rgba(255, 255, 255, .07) !important;
+}
+.ts-house-logo-img {
+    object-fit: cover;
+    display: block;
+}
+.ts-house-logo-preview {
+    width: 72px;
+    height: 72px;
+    border-radius: 14px;
+    background-color: #18191a;
+    border: 1px solid rgba(255, 255, 255, .14);
+    overflow: hidden;
+    flex-shrink: 0;
+}
+.ts-house-logo-preview img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+.ts-edit-house-modal .modal-content {
+    background-color: #101114 !important;
+    border: 1px solid rgba(255, 255, 255, .14) !important;
+    border-radius: 16px;
 }
 
 /* Buttons */
@@ -379,8 +447,9 @@ footer {
 }
 .portal-brand-sub { color: #b25660; }
 .portal-identity-card {
-    background: rgba(16, 17, 17, .9);
-    border-color: #282a2c !important;
+    background: transparent;
+    border-color: transparent !important;
+    box-shadow: none;
 }
 .portal-avatar-circle {
     background-color: #18191a;
@@ -432,6 +501,7 @@ footer {
 .bottom-link.active {
     background-color: #fc6464 !important;
     color: #fff !important;
+    box-shadow: 0 0 14px rgba(224, 0, 34, .34), inset 0 1px 0 rgba(255, 23, 56, .42);
 }
 .bottom-link.active { border-radius: 6px; }
 @media (max-width: 991.98px) {
@@ -451,6 +521,19 @@ footer {
         overflow-y: auto;
         overflow-x: hidden;
         transition: width .22s cubic-bezier(.2, .75, .25, 1), box-shadow .22s ease;
+    }
+    .portal-sidebar,
+    .portal-sidebar > .overflow-auto {
+        overflow-x: hidden !important;
+        overflow-y: auto;
+        scrollbar-width: none;
+        -ms-overflow-style: none;
+    }
+    .portal-sidebar::-webkit-scrollbar,
+    .portal-sidebar > .overflow-auto::-webkit-scrollbar {
+        width: 0;
+        height: 0;
+        display: none;
     }
     .portal-content-wrap {
         margin-left: 76px;
@@ -547,4 +630,436 @@ footer {
     .btn:hover {
         transform: none;
     }
+}
+
+/* =====================================================================
+   Global Theme Toggle & Pure White Light Mode (Production Portal)
+   Dark Mode (#07080A) neon & box-removal declarations above are untouched.
+   ===================================================================== */
+html[data-theme="dark"], html:not([data-theme]) { color-scheme: dark; }
+html[data-theme="light"] {
+    color-scheme: light;
+    --light-background: #FFFFFF;
+    --light-secondary-surface: #F5F6F8;
+    --light-text-primary: #111318;
+    --light-text-heading: #17191F;
+    --light-text-secondary: #555B65;
+    --light-text-muted: #646B75;
+    --light-divider: #D5D8DE;
+    --light-divider-strong: #B8BDC6;
+    --light-border: #C9CDD4;
+    --light-accent: #C8102E;
+    --light-neon-border: #C8102E;
+    --light-neon-core: #E11D48;
+    --bs-body-bg: #FFFFFF;
+    --bs-body-color: #111318;
+    --bs-heading-color: #17191F;
+    --bs-border-color: #D5D8DE;
+}
+
+html[data-theme="dark"] .ts-icon-moon,
+html:not([data-theme]) .ts-icon-moon { display: none; }
+html[data-theme="light"] .ts-icon-sun { display: none; }
+.ts-side-theme-btn { cursor: pointer; }
+.ts-theme-toggle-mobile { width: 32px; height: 32px; padding: 0; }
+
+body, .portal-sidebar, .portal-mobile-bar, .bottom-nav, footer {
+    transition: background-color .2s ease, color .2s ease, border-color .2s ease;
+}
+
+html[data-theme="light"] body {
+    background: var(--light-background) !important;
+    color: var(--light-text-primary) !important;
+}
+/* Light Mode subtle blue/red ambient (dominant pure white background preserved) */
+html[data-theme="light"] body::before {
+    content: "";
+    position: fixed;
+    inset: -10%;
+    z-index: -1;
+    pointer-events: none;
+    background:
+        radial-gradient(ellipse at 14% 16%, rgba(82, 124, 255, 0.08), transparent 52%),
+        radial-gradient(ellipse at 86% 84%, rgba(200, 16, 46, 0.06), transparent 52%) !important;
+    filter: blur(38px);
+    opacity: 1 !important;
+    animation: none !important;
+}
+html[data-theme="light"] body::after {
+    background: none !important;
+    animation: none !important;
+    opacity: 0 !important;
+}
+
+/* Typography hierarchy — Light Mode only */
+html[data-theme="light"] h1,
+html[data-theme="light"] .h1 { color: var(--light-text-primary) !important; }
+html[data-theme="light"] h2,
+html[data-theme="light"] h3,
+html[data-theme="light"] h4,
+html[data-theme="light"] h5,
+html[data-theme="light"] h6,
+html[data-theme="light"] .h2,
+html[data-theme="light"] .h4,
+html[data-theme="light"] .h5,
+html[data-theme="light"] .h6,
+html[data-theme="light"] .card-title { color: var(--light-text-heading) !important; }
+html[data-theme="light"] .display-6,
+html[data-theme="light"] .h3 { color: #0B0D12 !important; }
+html[data-theme="light"] .text-light { color: var(--light-text-primary) !important; }
+html[data-theme="light"] .text-secondary { color: var(--light-text-secondary) !important; }
+html[data-theme="light"] small.text-secondary,
+html[data-theme="light"] .small.text-secondary { color: var(--light-text-muted) !important; }
+html[data-theme="light"] .text-warning { color: var(--light-accent) !important; }
+html[data-theme="light"] .border-secondary,
+html[data-theme="light"] .portal-sidebar-divider,
+html[data-theme="light"] .border-top,
+html[data-theme="light"] .border-bottom,
+html[data-theme="light"] .border-end { border-color: var(--light-divider) !important; }
+
+/* Sidebar, mobile bar, bottom nav & footer */
+html[data-theme="light"] .portal-sidebar,
+html[data-theme="light"] .portal-mobile-bar,
+html[data-theme="light"] .bottom-nav,
+html[data-theme="light"] footer {
+    background: rgba(255, 255, 255, .98) !important;
+    border-color: var(--light-divider) !important;
+    color: var(--light-text-muted) !important;
+}
+html[data-theme="light"] .portal-sidebar:hover,
+html[data-theme="light"] .portal-sidebar:focus-within,
+html[data-theme="light"] .portal-sidebar.is-expanded {
+    box-shadow: 12px 0 32px rgba(0, 0, 0, .09);
+}
+html[data-theme="light"] .portal-identity-name,
+html[data-theme="light"] .portal-mobile-title { color: var(--light-text-primary) !important; }
+html[data-theme="light"] .portal-brand-sub { color: var(--light-accent) !important; }
+html[data-theme="light"] .portal-identity-sub,
+html[data-theme="light"] .portal-logout-link { color: var(--light-text-secondary) !important; }
+html[data-theme="light"] .portal-logout-link:hover { color: var(--light-text-primary) !important; }
+html[data-theme="light"] .portal-avatar-circle,
+html[data-theme="light"] .portal-mobile-icon-btn {
+    background-color: var(--light-secondary-surface) !important;
+    border-color: var(--light-border) !important;
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] .portal-mobile-icon-btn:hover {
+    background-color: #EBEDF0 !important;
+    border-color: var(--light-divider-strong) !important;
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] .side-link,
+html[data-theme="light"] .bottom-link { color: #555B65; }
+html[data-theme="light"] .side-link:hover,
+html[data-theme="light"] .bottom-link:hover { background-color: var(--light-secondary-surface); color: var(--light-text-primary); }
+html[data-theme="light"] .side-link.active,
+html[data-theme="light"] .bottom-link.active {
+    background-color: #C8102E !important;
+    color: #FFFFFF !important;
+    box-shadow: 0 3px 8px rgba(200, 16, 46, 0.22);
+}
+
+/* Video Hero — sharp darker crimson neon border in Light Mode ONLY */
+html[data-theme="light"] #home > .card:first-child {
+    border: 2px solid #C8102E !important;
+    box-shadow:
+        0 0 2px rgba(200, 16, 46, 0.60),
+        0 0 6px rgba(200, 16, 46, 0.30),
+        0 0 12px rgba(200, 16, 46, 0.12) !important;
+}
+html[data-theme="light"] #home > .card:first-child:hover {
+    border-color: #E11D48 !important;
+    box-shadow:
+        0 0 3px rgba(225, 29, 72, 0.65),
+        0 0 8px rgba(200, 16, 46, 0.36),
+        0 0 14px rgba(200, 16, 46, 0.16) !important;
+}
+html[data-theme="light"] #home > .card:first-child::after {
+    opacity: .16;
+    filter: none;
+}
+html[data-theme="light"] #home > .card:first-child::before { opacity: .16; }
+html[data-theme="light"] #home > .card:first-child .text-white,
+html[data-theme="light"] #home > .card:first-child .text-light { color: #FFFFFF !important; }
+html[data-theme="light"] #home > .card:first-child .text-warning { color: #FF8A8A !important; }
+html[data-theme="light"] #home > .card:first-child .btn-outline-light {
+    --bs-btn-bg: rgba(0, 0, 0, .28);
+    --bs-btn-color: #FFFFFF;
+    --bs-btn-border-color: rgba(255, 255, 255, .72);
+    --bs-btn-hover-bg: rgba(255, 255, 255, .20);
+    --bs-btn-hover-color: #FFFFFF;
+    --bs-btn-hover-border-color: #FFFFFF;
+}
+
+/* Removed boxes stay transparent & borderless — ONLY single-line dividers restored */
+html[data-theme="light"] section:not(#home) .card,
+html[data-theme="light"] #home > .card:not(:first-child),
+html[data-theme="light"] #home .row .card {
+    background: transparent !important;
+    background-color: transparent !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    color: var(--light-text-primary);
+}
+html[data-theme="light"] section:not(#home) .card .card-footer,
+html[data-theme="light"] #home > .card:not(:first-child) .card-footer,
+html[data-theme="light"] #home .row .card .card-footer {
+    border-top: 1px solid var(--light-divider) !important;
+}
+/* Home single-line section separators: Statistics, Recent Production Houses */
+html[data-theme="light"] #home > .row.g-3.mb-4:not(.row-cols-1) {
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--light-divider);
+}
+html[data-theme="light"] #home > .row.row-cols-lg-4 {
+    padding-bottom: 1.25rem;
+    border-bottom: 1px solid var(--light-divider);
+}
+@media (min-width: 992px) {
+    html[data-theme="light"] #home > .row.row-cols-lg-4 > .col:not(:last-child) .card-body {
+        border-right: 1px solid var(--light-divider);
+    }
+}
+/* Production Profiles count single bottom divider */
+html[data-theme="light"] #profiles > .card.mb-3 {
+    border-bottom: 1px solid var(--light-divider) !important;
+}
+/* Applications row separators */
+html[data-theme="light"] #applications .d-flex.flex-column.gap-3 > .card:not(:last-child) {
+    border-bottom: 1px solid var(--light-divider) !important;
+}
+/* Keep table row separators crisp if tables appear */
+html[data-theme="light"] .table > :not(caption) > * > * {
+    border-bottom-color: var(--light-divider);
+    color: var(--light-text-primary);
+    background-color: transparent;
+}
+
+/* Primary & secondary buttons */
+html[data-theme="light"] .btn-warning,
+html[data-theme="light"] .btn-warning:focus {
+    --bs-btn-bg: #C8102E;
+    --bs-btn-border-color: #C8102E;
+    --bs-btn-hover-bg: #A50D25;
+    --bs-btn-hover-border-color: #A50D25;
+    --bs-btn-active-bg: #8E0B20;
+    --bs-btn-active-border-color: #8E0B20;
+    --bs-btn-color: #FFFFFF;
+    box-shadow: 0 3px 8px rgba(200, 16, 46, 0.20);
+}
+html[data-theme="light"] .btn-outline-light,
+html[data-theme="light"] .btn-outline-secondary {
+    --bs-btn-bg: #FFFFFF;
+    --bs-btn-color: var(--light-text-primary);
+    --bs-btn-border-color: var(--light-border);
+    --bs-btn-hover-bg: var(--light-secondary-surface);
+    --bs-btn-hover-color: var(--light-text-primary);
+    --bs-btn-hover-border-color: var(--light-divider-strong);
+    box-shadow: none;
+}
+
+/* Forms & badges */
+html[data-theme="light"] .bg-dark:not(.card) {
+    background-color: var(--light-background) !important;
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] .form-control,
+html[data-theme="light"] .form-select {
+    background-color: var(--light-background) !important;
+    border-color: var(--light-border) !important;
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] .form-control:focus,
+html[data-theme="light"] .form-select:focus {
+    border-color: #C8102E !important;
+    box-shadow: 0 0 0 3px rgba(200, 16, 46, 0.12) !important;
+}
+html[data-theme="light"] .form-control::placeholder { color: var(--light-text-muted) !important; }
+html[data-theme="light"] .badge.text-bg-dark {
+    background-color: var(--light-secondary-surface) !important;
+    color: var(--light-text-primary) !important;
+    border-color: var(--light-border) !important;
+}
+html[data-theme="light"] .badge.text-bg-secondary {
+    background-color: #EBEDF0 !important;
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] .link-light { color: var(--light-accent) !important; }
+
+/* Modals (Edit Production House, House Profile, Applicant Profile) */
+html[data-theme="light"] .modal-content,
+html[data-theme="light"] .ts-edit-house-modal .modal-content {
+    background-color: var(--light-background) !important;
+    color: var(--light-text-primary) !important;
+    border: 1px solid var(--light-border) !important;
+    box-shadow: 0 18px 50px rgba(0, 0, 0, 0.14);
+}
+html[data-theme="light"] .modal-header,
+html[data-theme="light"] .modal-footer {
+    border-color: var(--light-divider) !important;
+}
+html[data-theme="light"] .btn-close-white { filter: none !important; }
+html[data-theme="light"] .ts-house-logo-preview {
+    background-color: var(--light-secondary-surface);
+    border-color: var(--light-border);
+}
+#houseProfileModal .modal-content {
+    background-color: #101111;
+}
+html[data-theme="light"] #houseProfileModal .modal-content {
+    background-color: var(--light-background) !important;
+    color: var(--light-text-primary) !important;
+    border-color: var(--light-border) !important;
+}
+html[data-theme="light"] #houseProfileModal .text-light,
+html[data-theme="light"] #houseProfileModal #houseProfileModalDesc {
+    color: var(--light-text-primary) !important;
+}
+html[data-theme="light"] #houseProfileModal .ts-modal-opening-row {
+    border-top-color: var(--light-divider) !important;
+}
+html[data-theme="light"] #houseProfileModal .btn-outline-light {
+    --bs-btn-color: var(--light-text-primary);
+    --bs-btn-bg: #FFFFFF;
+    --bs-btn-border-color: var(--light-border);
+    --bs-btn-hover-color: #FFFFFF;
+    --bs-btn-hover-bg: var(--light-accent);
+    --bs-btn-hover-border-color: var(--light-accent);
+}
+
+/* Sidebar Production House Search — clean borderless list rows (Dark & Light) */
+.ts-search-result-row {
+    border-bottom-color: rgba(255, 255, 255, 0.08) !important;
+    transition: background-color .16s ease;
+    cursor: pointer;
+}
+.ts-search-result-row:hover,
+.ts-search-result-row:focus-visible {
+    background-color: rgba(255, 255, 255, 0.05) !important;
+    outline: none;
+}
+.ts-search-title { color: #F5F5F7; }
+.ts-search-logo-box { background-color: #18191A; color: #F5F5F7; }
+.ts-search-cta { color: #FC6464; }
+
+html[data-theme="light"] .ts-search-result-row {
+    border-bottom-color: #D5D8DE !important;
+}
+html[data-theme="light"] .ts-search-result-row:hover,
+html[data-theme="light"] .ts-search-result-row:focus-visible {
+    background-color: #F5F6F8 !important;
+}
+html[data-theme="light"] .ts-search-title { color: var(--light-text-primary); }
+html[data-theme="light"] .ts-search-logo-box {
+    background-color: var(--light-secondary-surface);
+    border-color: var(--light-border) !important;
+    color: var(--light-text-primary);
+}
+html[data-theme="light"] .ts-search-cta { color: var(--light-accent); }
+.bottom-nav .bottom-link {
+    font-size: 0.7rem;
+    min-width: 0;
+}
+
+/* My Openings — subtle crimson Delete action & confirmation modal (Dark & Light) */
+.ts-btn-delete-opening {
+    background-color: transparent;
+    color: #FC6464;
+    border: 1px solid rgba(252, 100, 100, 0.42);
+    border-radius: 0.375rem;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+}
+.ts-btn-delete-opening:hover,
+.ts-btn-delete-opening:focus-visible {
+    background-color: rgba(200, 16, 46, 0.16);
+    color: #FF8A8A;
+    border-color: #FC6464;
+    outline: none;
+}
+#deleteOpeningModal .modal-content {
+    background-color: #101111;
+    color: #F5F5F7;
+}
+html[data-theme="light"] .ts-btn-delete-opening {
+    background-color: transparent;
+    color: #B91C1C;
+    border-color: rgba(185, 28, 28, 0.45);
+}
+html[data-theme="light"] .ts-btn-delete-opening:hover,
+html[data-theme="light"] .ts-btn-delete-opening:focus-visible {
+    background-color: #FEE2E2;
+    color: #991B1B;
+    border-color: #B91C1C;
+}
+html[data-theme="light"] #deleteOpeningModal .modal-content {
+    background-color: var(--light-background) !important;
+    color: var(--light-text-primary) !important;
+    border-color: var(--light-border) !important;
+}
+html[data-theme="light"] #deleteOpeningModal .btn-danger {
+    --bs-btn-bg: #C8102E;
+    --bs-btn-border-color: #C8102E;
+    --bs-btn-hover-bg: #A50D25;
+    --bs-btn-hover-border-color: #A50D25;
+}
+
+/* Dynamic Applications count badge on Production Portal sidebar & mobile bottom nav */
+.ts-nav-app-badge {
+    position: absolute;
+    top: 2px;
+    right: 5px;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
+    border-radius: 999px;
+    background-color: #E11D48;
+    color: #FFFFFF;
+    font-size: 0.65rem;
+    font-weight: 700;
+    line-height: 18px;
+    text-align: center;
+    letter-spacing: -0.01em;
+    pointer-events: none;
+    box-shadow: 0 0 0 2px rgba(8, 9, 12, 0.92);
+    font-variant-numeric: tabular-nums;
+}
+.portal-sidebar:hover .ts-nav-app-badge,
+.portal-sidebar:focus-within .ts-nav-app-badge,
+.portal-sidebar.is-expanded .ts-nav-app-badge {
+    position: static;
+    margin-left: auto;
+    flex-shrink: 0;
+    box-shadow: none;
+}
+.side-link.active .ts-nav-app-badge,
+.bottom-link.active .ts-nav-app-badge {
+    background-color: #FFFFFF;
+    color: #C8102E;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.24);
+}
+.ts-nav-app-badge-mobile {
+    top: 0;
+    right: 4px;
+    min-width: 16px;
+    height: 16px;
+    padding: 0 4px;
+    font-size: 0.6rem;
+    line-height: 16px;
+}
+html[data-theme="light"] .ts-nav-app-badge {
+    background-color: #C8102E;
+    color: #FFFFFF;
+    box-shadow: 0 0 0 2px #FFFFFF;
+}
+html[data-theme="light"] .portal-sidebar:hover .ts-nav-app-badge,
+html[data-theme="light"] .portal-sidebar:focus-within .ts-nav-app-badge,
+html[data-theme="light"] .portal-sidebar.is-expanded .ts-nav-app-badge {
+    box-shadow: none;
+}
+html[data-theme="light"] .side-link.active .ts-nav-app-badge,
+html[data-theme="light"] .bottom-link.active .ts-nav-app-badge {
+    background-color: #FFFFFF;
+    color: #C8102E;
+    box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
 }

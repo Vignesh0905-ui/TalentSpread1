@@ -153,29 +153,36 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" data-theme="dark" data-bs-theme="dark">
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <meta name="theme-color" content="#07080a">
     <title>Sign Up | TalentSpread</title>
+    <script>(function(){try{var t=localStorage.getItem('talentspread_theme');t=(t==='light'||t==='dark')?t:'dark';var r=document.documentElement;r.setAttribute('data-theme',t);r.setAttribute('data-bs-theme',t);var m=document.querySelector('meta[name="theme-color"]');if(m)m.setAttribute('content',t==='light'?'#ffffff':'#07080a');}catch(e){document.documentElement.setAttribute('data-theme','dark');document.documentElement.setAttribute('data-bs-theme','dark');}})();</script>
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
     <link href="https://fonts.googleapis.com/css2?family=Instrument+Sans:wght@400;500;600;700&amp;family=Red+Hat+Text:wght@500;600;700&amp;display=swap" rel="stylesheet">
     <link rel="stylesheet" href="../assets/css/public.css?v=<?= (int) filemtime(__DIR__ . '/../assets/css/public.css') ?>">
-    <script src="../assets/js/public.js" defer></script>
+    <script src="../assets/js/public.js?v=<?= (int) filemtime(__DIR__ . '/../assets/js/public.js') ?>" defer></script>
 </head>
 <body class="auth-body">
     <div class="auth-ambient" aria-hidden="true"></div>
 
     <main class="auth-shell">
         <div class="auth-card">
-            <a href="../index.php" class="auth-brand" aria-label="TalentSpread Home">
-                <span class="auth-brand-badge">
-                    <img src="../assets/logo.png" alt="TalentSpread logo" class="ts-auth-logo">
-                </span>
-                <span>TalentSpread</span>
-            </a>
+            <div class="auth-brand-row">
+                <a href="../index.php" class="auth-brand" aria-label="TalentSpread Home">
+                    <span class="auth-brand-badge">
+                        <img src="../assets/logo.png" alt="TalentSpread logo" class="ts-auth-logo">
+                    </span>
+                    <span>TalentSpread</span>
+                </a>
+                <button type="button" class="ts-theme-toggle" data-theme-toggle aria-label="Switch to light mode" title="Switch to light mode">
+                    <svg class="ts-icon-sun" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/></svg>
+                    <svg class="ts-icon-moon" width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+                </button>
+            </div>
 
             <h1 class="auth-title">Create Account</h1>
             <p class="auth-subtitle">Join the TalentSpread community.</p>

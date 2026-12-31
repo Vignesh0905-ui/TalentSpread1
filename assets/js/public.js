@@ -367,7 +367,72 @@
         });
     }
 
+    var THEME_KEY = 'talentspread_theme';
+
+    function getCurrentTheme() {
+        var attr = document.documentElement.getAttribute('data-theme');
+        if (attr === 'light' || attr === 'dark') {
+            return attr;
+        }
+        try {
+            var stored = window.localStorage.getItem(THEME_KEY);
+            return (stored === 'light' || stored === 'dark') ? stored : 'dark';
+        } catch (err) {
+            return 'dark';
+        }
+    }
+
+    function applyTheme(theme, persist) {
+        var next = (theme === 'light') ? 'light' : 'dark';
+        var root = document.documentElement;
+        root.setAttribute('data-theme', next);
+        root.setAttribute('data-bs-theme', next);
+
+        var meta = document.querySelector('meta[name="theme-color"]');
+        if (meta) {
+            meta.setAttribute('content', next === 'light' ? '#ffffff' : '#07080a');
+        }
+
+        var label = next === 'light' ? 'Switch to dark mode' : 'Switch to light mode';
+        var textLabel = next === 'light' ? 'Dark Mode' : 'Light Mode';
+        document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+            btn.setAttribute('aria-label', label);
+            btn.setAttribute('title', label);
+            btn.setAttribute('aria-pressed', next === 'light' ? 'true' : 'false');
+            var span = btn.querySelector('.ts-theme-label');
+            if (span) {
+                span.textContent = textLabel;
+            }
+        });
+
+        if (persist) {
+            try {
+                window.localStorage.setItem(THEME_KEY, next);
+            } catch (err) {
+                /* ignore storage errors */
+            }
+        }
+    }
+
+    function initThemeToggle() {
+        applyTheme(getCurrentTheme(), false);
+
+        document.querySelectorAll('[data-theme-toggle]').forEach(function (btn) {
+            btn.addEventListener('click', function () {
+                applyTheme(getCurrentTheme() === 'light' ? 'dark' : 'light', true);
+            });
+        });
+
+        window.addEventListener('storage', function (event) {
+            if (event.key === THEME_KEY) {
+                var val = (event.newValue === 'light') ? 'light' : 'dark';
+                applyTheme(val, false);
+            }
+        });
+    }
+
     function init() {
+        initThemeToggle();
         initIcons();
         initAuthAmbient();
         decorateLightCards();

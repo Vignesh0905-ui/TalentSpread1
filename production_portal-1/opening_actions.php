@@ -118,6 +118,111 @@ if ($action === 'close_opening') {
     }
 }
 
+if ($action === 'delete_opening') {
+    $rawId = portal_post_text('opening_id');
+    $openingId = ctype_digit($rawId) ? (int) $rawId : 0;
+    $ackChecked = portal_post_text('confirm_delete_ack') === '1';
+
+    if ($openingId <= 0) {
+        portal_flash_set('danger', 'Invalid opening.');
+        portal_redirect('index1.php#openings');
+    }
+
+    if (!$ackChecked) {
+        portal_flash_set('danger', 'Please check the acknowledgment box to confirm permanent deletion.');
+        portal_redirect('index1.php#openings');
+    }
+
+    try {
+        $conn->begin_transaction();
+
+        $lock = $conn->prepare(
+            'SELECT id, title, status FROM openings WHERE id = ? AND production_house_id = ? LIMIT 1 FOR UPDATE'
+        );
+        $lock->bind_param('ii', $openingId, $houseId);
+        $lock->execute();
+        $opening = $lock->get_result()->fetch_assoc();
+        $lock->close();
+
+        if (!$opening) {
+            $conn->rollback();
+            portal_abort(404, 'Opening not found.');
+        }
+
+        // Lock and gather directly dependent application IDs for this opening ONLY.
+        $appStmt = $conn->prepare('SELECT id FROM applications WHERE opening_id = ? FOR UPDATE');
+        $appStmt->bind_param('i', $openingId);
+        $appStmt->execute();
+        $appRows = $appStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $appStmt->close();
+
+        $appIds = array_map(static fn(array $r): int => (int) $r['id'], $appRows);
+
+        if ($appIds !== []) {
+            $placeholders = implode(',', array_fill(0, count($appIds), '?'));
+            $types = str_repeat('i', count($appIds));
+
+            // 1. Remove application_media LINK rows ONLY (preserves portfolio_media & physical files on disk).
+            $delMediaLinks = $conn->prepare("DELETE FROM application_media WHERE application_id IN ({$placeholders})");
+            portal_bind_dynamic($delMediaLinks, $types, $appIds);
+            $delMediaLinks->execute();
+            $delMediaLinks->close();
+
+            // 2. Remove application_status_history rows belonging strictly to those applications.
+            $delHistory = $conn->prepare("DELETE FROM application_status_history WHERE application_id IN ({$placeholders})");
+            portal_bind_dynamic($delHistory, $types, $appIds);
+            $delHistory->execute();
+            $delHistory->close();
+
+            // 3. Remove polymorphic notifications pointing strictly to those applications (if any exist).
+            $delAppNotif = $conn->prepare("DELETE FROM notifications WHERE entity_type = 'application' AND entity_id IN ({$placeholders})");
+            portal_bind_dynamic($delAppNotif, $types, $appIds);
+            $delAppNotif->execute();
+            $delAppNotif->close();
+
+            // 4. Remove applications for this opening ONLY (preserves users & talent_profiles).
+            $delApps = $conn->prepare('DELETE FROM applications WHERE opening_id = ?');
+            $delApps->bind_param('i', $openingId);
+            $delApps->execute();
+            $delApps->close();
+        }
+
+        // 5. Remove polymorphic notifications pointing strictly to this opening (if any exist).
+        $delOpNotif = $conn->prepare("DELETE FROM notifications WHERE entity_type = 'opening' AND entity_id = ?");
+        $delOpNotif->bind_param('i', $openingId);
+        $delOpNotif->execute();
+        $delOpNotif->close();
+
+        // 6. Delete the exact authorized opening row.
+        $del = $conn->prepare(
+            'DELETE FROM openings WHERE id = ? AND production_house_id = ? LIMIT 1'
+        );
+        $del->bind_param('ii', $openingId, $houseId);
+        $del->execute();
+        $affected = $del->affected_rows;
+        $del->close();
+
+        if ($affected !== 1) {
+            $conn->rollback();
+            portal_flash_set('danger', 'Unable to delete this opening. No records were removed.');
+            portal_redirect('index1.php#openings');
+        }
+
+        $conn->commit();
+        portal_flash_set('success', 'Opening permanently deleted.');
+        portal_redirect('index1.php#openings');
+    } catch (Throwable $e) {
+        try {
+            $conn->rollback();
+        } catch (Throwable $ignored) {
+        }
+
+        error_log('TalentSpread delete opening failed: ' . $e->getMessage());
+        portal_flash_set('danger', 'Unable to delete this opening. No records were removed. Please try again.');
+        portal_redirect('index1.php#openings');
+    }
+}
+
 if ($action !== 'save_opening') {
     portal_abort(400, 'Invalid request.');
 }

@@ -24,6 +24,6 @@
 
 <script src="assets/js/bootstrap.bundle.min.js"></script>
 <script src="https://unpkg.com/lucide@latest"></script>
-<script src="assets/js/public.js"></script>
+<script src="assets/js/public.js?v=<?= (int) filemtime(__DIR__ . '/../assets/js/public.js') ?>"></script>
 </body>
 </html>

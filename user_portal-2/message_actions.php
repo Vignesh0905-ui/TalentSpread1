@@ -36,6 +36,22 @@ function msg_verify_csrf_json(): void
     }
 }
 
+function msg_resolve_avatar(?string $rawUrl, ?string $profileStatus = null): string
+{
+    if ($profileStatus !== null && $profileStatus !== '' && $profileStatus !== 'active') {
+        return '';
+    }
+    $safe = portal_safe_url($rawUrl ?? '');
+    if ($safe === '') {
+        return '';
+    }
+    if (str_starts_with($safe, 'uploads/')) {
+        $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $safe);
+        return is_file($abs) ? '../' . $safe : '';
+    }
+    return preg_match('~^https?://~i', $safe) ? $safe : '';
+}
+
 $method = $_SERVER['REQUEST_METHOD'] ?? 'GET';
 $action = $method === 'POST' ? portal_post_text('action') : (isset($_GET['action']) && is_string($_GET['action']) ? trim($_GET['action']) : '');
 
@@ -44,7 +60,7 @@ try {
         $stmt = $conn->prepare(
             "SELECT c.id, c.updated_at,
                     u.id AS peer_id, u.first_name, u.last_name,
-                    tp.category, tp.avatar_url,
+                    tp.category, tp.avatar_url, tp.status AS profile_status,
                     (SELECT m.body FROM talent_messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_body,
                     (SELECT m.created_at FROM talent_messages m WHERE m.conversation_id = c.id ORDER BY m.id DESC LIMIT 1) AS last_at,
                     (SELECT COUNT(*) FROM talent_messages m WHERE m.conversation_id = c.id AND m.sender_user_id <> ? AND m.is_read = 0) AS unread_count
@@ -63,14 +79,13 @@ try {
 
         $out = [];
         foreach ($rows as $row) {
-            $avatar = portal_safe_url($row['avatar_url'] ?? '');
             $out[] = [
                 'id' => (int) $row['id'],
                 'peer_id' => (int) $row['peer_id'],
                 'peer_name' => trim($row['first_name'] . ' ' . $row['last_name']) ?: 'Talent Member',
                 'peer_initials' => portal_initials((string) $row['first_name'], (string) $row['last_name']),
                 'peer_category' => (string) ($row['category'] ?? 'Talent'),
-                'peer_avatar' => $avatar !== '' && str_starts_with($avatar, 'uploads/') ? '../' . $avatar : $avatar,
+                'peer_avatar' => msg_resolve_avatar($row['avatar_url'] ?? null, $row['profile_status'] ?? null),
                 'last_body' => (string) ($row['last_body'] ?? ''),
                 'last_at' => (string) ($row['last_at'] ?? $row['updated_at']),
                 'unread_count' => (int) $row['unread_count'],
@@ -84,13 +99,14 @@ try {
         $q = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
         $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
         $stmt = $conn->prepare(
-            "SELECT u.id, u.first_name, u.last_name, tp.category, tp.location_city, tp.location_country, tp.avatar_url
+            "SELECT u.id, u.first_name, u.last_name, tp.category, tp.location_city, tp.location_country, tp.avatar_url, tp.status AS profile_status
              FROM users u
              LEFT JOIN talent_profiles tp ON tp.user_id = u.id
              WHERE u.role = 'talent'
                AND u.status <> 'deleted'
                AND u.status <> 'suspended'
                AND u.id <> ?
+               AND (tp.id IS NULL OR tp.status = 'active')
                AND (
                    ? = ''
                    OR u.first_name LIKE ?
@@ -109,7 +125,6 @@ try {
 
         $out = [];
         foreach ($rows as $row) {
-            $avatar = portal_safe_url($row['avatar_url'] ?? '');
             $locParts = array_filter([trim((string) ($row['location_city'] ?? '')), trim((string) ($row['location_country'] ?? ''))]);
             $out[] = [
                 'id' => (int) $row['id'],
@@ -117,11 +132,213 @@ try {
                 'initials' => portal_initials((string) $row['first_name'], (string) $row['last_name']),
                 'category' => (string) ($row['category'] ?? 'Talent'),
                 'location' => implode(', ', $locParts),
-                'avatar' => $avatar !== '' && str_starts_with($avatar, 'uploads/') ? '../' . $avatar : $avatar,
+                'avatar' => msg_resolve_avatar($row['avatar_url'] ?? null, $row['profile_status'] ?? null),
             ];
         }
 
         msg_json(200, ['ok' => true, 'talents' => $out]);
+    }
+
+    if ($method === 'GET' && $action === 'discover_talents') {
+        $q = isset($_GET['q']) && is_string($_GET['q']) ? trim($_GET['q']) : '';
+        if (portal_strlen($q) > 120) {
+            $q = mb_substr($q, 0, 120, 'UTF-8');
+        }
+        $like = '%' . str_replace(['\\', '%', '_'], ['\\\\', '\\%', '\\_'], $q) . '%';
+        $stmt = $conn->prepare(
+            "SELECT u.id, u.first_name, u.last_name,
+                    tp.category, tp.headline, tp.location_city, tp.location_country, tp.avatar_url
+             FROM users u
+             LEFT JOIN talent_profiles tp ON tp.user_id = u.id
+             WHERE u.role = 'talent'
+               AND u.status <> 'deleted'
+               AND u.status <> 'suspended'
+               AND u.id <> ?
+               AND (tp.id IS NULL OR tp.status = 'active')
+               AND (
+                   ? = ''
+                   OR u.first_name LIKE ?
+                   OR u.last_name LIKE ?
+                   OR CONCAT(u.first_name, ' ', u.last_name) LIKE ?
+                   OR COALESCE(tp.category, '') LIKE ?
+                   OR COALESCE(tp.location_city, '') LIKE ?
+                   OR COALESCE(tp.location_country, '') LIKE ?
+                   OR COALESCE(tp.headline, '') LIKE ?
+               )
+             ORDER BY u.first_name ASC, u.last_name ASC
+             LIMIT 30"
+        );
+        $stmt->bind_param('issssssss', $userId, $q, $like, $like, $like, $like, $like, $like, $like);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        $stmt->close();
+
+        $out = [];
+        foreach ($rows as $row) {
+            $rawAvatar = portal_safe_url($row['avatar_url'] ?? '');
+            $avatar = '';
+            if ($rawAvatar !== '') {
+                if (str_starts_with($rawAvatar, 'uploads/')) {
+                    $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rawAvatar);
+                    if (is_file($abs)) {
+                        $avatar = '../' . $rawAvatar;
+                    }
+                } elseif (preg_match('~^https?://~i', $rawAvatar)) {
+                    $avatar = $rawAvatar;
+                }
+            }
+            $locParts = array_filter([trim((string) ($row['location_city'] ?? '')), trim((string) ($row['location_country'] ?? ''))], static fn($v) => $v !== '');
+            $out[] = [
+                'user_id' => (int) $row['id'],
+                'name' => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']) ?: 'Talent Member',
+                'initials' => portal_initials((string) $row['first_name'], (string) $row['last_name']),
+                'category' => trim((string) ($row['category'] ?? '')) !== '' ? trim((string) $row['category']) : 'Talent',
+                'location' => implode(', ', $locParts),
+                'headline' => mb_substr(trim((string) ($row['headline'] ?? '')), 0, 140, 'UTF-8'),
+                'avatar' => $avatar,
+            ];
+        }
+
+        msg_json(200, ['ok' => true, 'query' => $q, 'talents' => $out]);
+    }
+
+    if ($method === 'GET' && $action === 'get_talent_profile') {
+        $rawPeer = isset($_GET['user_id']) && is_string($_GET['user_id']) ? trim($_GET['user_id']) : '';
+        $peerId = ctype_digit($rawPeer) ? (int) $rawPeer : 0;
+        if ($peerId <= 0 || $peerId === $userId) {
+            msg_json(400, ['ok' => false, 'error' => 'Invalid talent profile requested.']);
+        }
+
+        $stmt = $conn->prepare(
+            "SELECT u.id AS user_id, u.first_name, u.last_name,
+                    tp.id AS profile_id, tp.headline, tp.bio, tp.category, tp.skills,
+                    tp.experience_years, tp.location_city, tp.location_country,
+                    tp.availability, tp.showreel_url, tp.avatar_url
+             FROM users u
+             LEFT JOIN talent_profiles tp ON tp.user_id = u.id
+             WHERE u.id = ?
+               AND u.role = 'talent'
+               AND u.status <> 'deleted'
+               AND u.status <> 'suspended'
+               AND (tp.id IS NULL OR tp.status = 'active')
+             LIMIT 1"
+        );
+        $stmt->bind_param('i', $peerId);
+        $stmt->execute();
+        $row = $stmt->get_result()->fetch_assoc();
+        $stmt->close();
+
+        if (!$row) {
+            msg_json(404, ['ok' => false, 'error' => 'Talent profile is unavailable or not publicly visible.']);
+        }
+
+        $rawAvatar = portal_safe_url($row['avatar_url'] ?? '');
+        $avatar = '';
+        if ($rawAvatar !== '') {
+            if (str_starts_with($rawAvatar, 'uploads/')) {
+                $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $rawAvatar);
+                if (is_file($abs)) {
+                    $avatar = '../' . $rawAvatar;
+                }
+            } elseif (preg_match('~^https?://~i', $rawAvatar)) {
+                $avatar = $rawAvatar;
+            }
+        }
+
+        $skills = [];
+        if (!empty($row['skills'])) {
+            $decoded = json_decode((string) $row['skills'], true);
+            if (is_array($decoded)) {
+                foreach ($decoded as $sk) {
+                    if (is_string($sk) && trim($sk) !== '') {
+                        $skills[] = trim($sk);
+                    }
+                }
+            }
+        }
+
+        $portfolioItems = [];
+        $profileId = (int) ($row['profile_id'] ?? 0);
+        if ($profileId > 0) {
+            $pfStmt = $conn->prepare(
+                "SELECT id, media_type, title, url, thumbnail_url
+                 FROM portfolio_media
+                 WHERE talent_profile_id = ?
+                   AND media_type IN ('image', 'video')
+                 ORDER BY is_primary DESC, sort_order ASC, id DESC
+                 LIMIT 12"
+            );
+            $pfStmt->bind_param('i', $profileId);
+            $pfStmt->execute();
+            $pfRows = $pfStmt->get_result()->fetch_all(MYSQLI_ASSOC);
+            $pfStmt->close();
+
+            foreach ($pfRows as $pf) {
+                $safeUrl = portal_safe_url($pf['url'] ?? '');
+                $finalUrl = '';
+                if ($safeUrl !== '') {
+                    if (str_starts_with($safeUrl, 'uploads/')) {
+                        $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $safeUrl);
+                        if (is_file($abs)) {
+                            $finalUrl = '../' . $safeUrl;
+                        }
+                    } elseif (preg_match('~^https?://~i', $safeUrl)) {
+                        $finalUrl = $safeUrl;
+                    }
+                }
+                if ($finalUrl === '') {
+                    continue;
+                }
+                $safeThumb = portal_safe_url($pf['thumbnail_url'] ?? '');
+                $finalThumb = '';
+                if ($safeThumb !== '') {
+                    if (str_starts_with($safeThumb, 'uploads/')) {
+                        $abs = dirname(__DIR__) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $safeThumb);
+                        if (is_file($abs)) {
+                            $finalThumb = '../' . $safeThumb;
+                        }
+                    } elseif (preg_match('~^https?://~i', $safeThumb)) {
+                        $finalThumb = $safeThumb;
+                    }
+                }
+                if ($finalThumb === '' && (string) $pf['media_type'] === 'image') {
+                    $finalThumb = $finalUrl;
+                }
+                $portfolioItems[] = [
+                    'media_type' => (string) $pf['media_type'],
+                    'title' => trim((string) ($pf['title'] ?? '')),
+                    'url' => $finalUrl,
+                    'thumbnail_url' => $finalThumb,
+                ];
+            }
+        }
+
+        $showreel = portal_safe_url($row['showreel_url'] ?? '');
+        if (!preg_match('~^https?://~i', $showreel)) {
+            $showreel = '';
+        }
+
+        $locParts = array_filter([trim((string) ($row['location_city'] ?? '')), trim((string) ($row['location_country'] ?? ''))], static fn($v) => $v !== '');
+        $availRaw = trim((string) ($row['availability'] ?? ''));
+
+        msg_json(200, [
+            'ok' => true,
+            'profile' => [
+                'user_id' => (int) $row['user_id'],
+                'name' => trim((string) $row['first_name'] . ' ' . (string) $row['last_name']) ?: 'Talent Member',
+                'initials' => portal_initials((string) $row['first_name'], (string) $row['last_name']),
+                'avatar' => $avatar,
+                'category' => trim((string) ($row['category'] ?? '')) !== '' ? trim((string) $row['category']) : 'Talent',
+                'headline' => trim((string) ($row['headline'] ?? '')),
+                'bio' => trim((string) ($row['bio'] ?? '')),
+                'location' => implode(', ', $locParts),
+                'availability' => $availRaw !== '' ? portal_label($availRaw) : '',
+                'experience_years' => $row['experience_years'] !== null ? (int) $row['experience_years'] : null,
+                'skills' => $skills,
+                'showreel_url' => $showreel,
+                'portfolio' => $portfolioItems,
+            ],
+        ]);
     }
 
     if ($method === 'GET' && $action === 'get_messages') {
@@ -133,7 +350,7 @@ try {
 
         // Verify caller is a participant
         $check = $conn->prepare(
-            "SELECT c.id, u.id AS peer_id, u.first_name, u.last_name, tp.category, tp.avatar_url
+            "SELECT c.id, u.id AS peer_id, u.first_name, u.last_name, tp.category, tp.avatar_url, tp.status AS profile_status
              FROM talent_conversations c
              INNER JOIN users u ON u.id = IF(c.user_one_id = ?, c.user_two_id, c.user_one_id)
              LEFT JOIN talent_profiles tp ON tp.user_id = u.id
@@ -180,7 +397,6 @@ try {
             'created_at' => (string) $m['created_at'],
         ], $rows);
 
-        $avatar = portal_safe_url($conv['avatar_url'] ?? '');
         msg_json(200, [
             'ok' => true,
             'conversation' => [
@@ -189,7 +405,7 @@ try {
                 'peer_name' => trim($conv['first_name'] . ' ' . $conv['last_name']) ?: 'Talent Member',
                 'peer_initials' => portal_initials((string) $conv['first_name'], (string) $conv['last_name']),
                 'peer_category' => (string) ($conv['category'] ?? 'Talent'),
-                'peer_avatar' => $avatar !== '' && str_starts_with($avatar, 'uploads/') ? '../' . $avatar : $avatar,
+                'peer_avatar' => msg_resolve_avatar($conv['avatar_url'] ?? null, $conv['profile_status'] ?? null),
             ],
             'messages' => $messages,
         ]);
